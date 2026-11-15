@@ -17,7 +17,7 @@ Start with [docs/HANDOFF.md](docs/HANDOFF.md). It covers how the system works, w
 
 Flash the firmware with the Arduino IDE. Board is Arduino Nano, processor ATmega328P, and the only library is Adafruit NeoPixel.
 
-Run the desktop app. It needs Node.js 20 or newer.
+Run the desktop app. It needs Node.js 22.12 or newer.
 
 ```
 cd desktop
