@@ -1,0 +1,140 @@
+import { useEffect, useState } from 'react';
+import { Icon } from './components/ui';
+import { pit, usePit } from './lib/pit';
+import { BatteriesView } from './views/BatteriesView';
+import { HistoryView } from './views/HistoryView';
+import { MonitorView } from './views/MonitorView';
+import { OrderView } from './views/OrderView';
+import { RackView } from './views/RackView';
+
+type Page = 'rack' | 'order' | 'batteries' | 'history' | 'monitor';
+
+const PAGES: { id: Page; label: string; icon: string }[] = [
+  { id: 'rack', label: 'Rack', icon: 'rack' },
+  { id: 'order', label: 'Match Order', icon: 'order' },
+  { id: 'batteries', label: 'Batteries', icon: 'battery' },
+  { id: 'history', label: 'History', icon: 'history' },
+  { id: 'monitor', label: 'Monitor', icon: 'monitor' },
+];
+
+function Welcome() {
+  const state = usePit();
+  return (
+    <div className="welcome">
+      <div className="brand-badge">190</div>
+      <h1>Pit Batteries</h1>
+      <p>
+        Plug the charge monitor into this computer to see the rack live, say which battery is in which bay, and set the order for today's matches.
+        The rack keeps working on its own when you unplug.
+      </p>
+      <div className="row">
+        <button type="button" className="btn primary" disabled={state.conn === 'connecting'} onClick={() => void pit.connect(true)}>
+          <Icon name="usb" size={14} />{state.conn === 'connecting' ? 'Connecting…' : 'Connect to the monitor'}
+        </button>
+        <button type="button" className="btn" onClick={() => void pit.connectDemo()}>Try the demo rack</button>
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  const state = usePit();
+  const [page, setPage] = useState<Page>('rack');
+  const [note, setNote] = useState<string | null>(null);
+
+  // pick the monitor back up on launch and whenever it is plugged in
+  useEffect(() => {
+    void pit.connect(false);
+    if (!pit.serialSupported) return;
+    const onPlug = () => void pit.connect(false);
+    navigator.serial.addEventListener('connect', onPlug);
+    return () => navigator.serial.removeEventListener('connect', onPlug);
+  }, []);
+
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), 5000);
+    return () => clearTimeout(t);
+  }, [note]);
+
+  const everConnected = state.bays.some((b) => b !== null);
+  const connLabel = state.conn === 'connecting' ? 'Connecting…' : state.conn === 'on' ? (state.demo ? 'Demo rack' : 'Connected') : 'Not connected';
+  const connSub = state.conn === 'on' ? (state.demo ? 'Nothing here is real' : `Firmware ${state.status?.fw ?? ''}`) : state.conn === 'off' ? 'The rack runs on its own' : state.portLabel;
+
+  return (
+    <div className="app">
+      <nav className="sidebar">
+        <div className="brand">
+          <div className="brand-badge">190</div>
+          <div>
+            <div className="brand-name">Pit Batteries</div>
+            <div className="brand-sub">Team 190</div>
+          </div>
+        </div>
+        {PAGES.map((p) => (
+          <button type="button" key={p.id} className={`nav-item${page === p.id ? ' active' : ''}`} aria-current={page === p.id ? 'page' : undefined} onClick={() => setPage(p.id)}>
+            <Icon name={p.icon} />
+            {p.label}
+            {p.id === 'order' && state.order.items.length > 0 && <span className="count">{state.order.items.filter((i) => !i.used).length}</span>}
+            {p.id === 'batteries' && state.catalog.length > 0 && <span className="count">{state.catalog.filter((b) => !b.retired).length}</span>}
+          </button>
+        ))}
+        <div className="sidebar-space" />
+        <div className="conn">
+          <div className="conn-row">
+            <span className={`conn-dot${state.conn === 'on' ? (state.demo ? ' demo' : ' on') : state.conn === 'connecting' ? ' busy' : ''}`} />
+            <span className="conn-title">{connLabel}</span>
+          </div>
+          <div className="conn-sub">{connSub}</div>
+          <div className="conn-actions">
+            {state.conn === 'off'
+              ? <button type="button" className="btn primary" onClick={() => void pit.connect(true)}>Connect</button>
+              : <button type="button" className="btn" onClick={() => void pit.disconnect()}>{state.demo ? 'Leave demo' : 'Disconnect'}</button>}
+          </div>
+        </div>
+      </nav>
+
+      <main className="main">
+        <div className="view">
+          {page === 'rack' && (everConnected || state.conn !== 'off' ? <RackView state={state} /> : <Welcome />)}
+          {page === 'order' && <OrderView state={state} />}
+          {page === 'batteries' && <BatteriesView state={state} />}
+          {page === 'history' && <HistoryView state={state} notify={setNote} />}
+          {page === 'monitor' && <MonitorView state={state} />}
+        </div>
+      </main>
+
+      {state.portChoices && (
+        <div className="scrim" role="dialog" aria-label="Choose a port">
+          <div className="sheet">
+            <h2>Choose the monitor</h2>
+            <div className="muted">It shows up as a USB serial port. If you are not sure which, unplug it and see which one goes away.</div>
+            <div className="list">
+              {state.portChoices.length === 0 && <div className="empty-note">No serial ports found. Check the USB cable.</div>}
+              {state.portChoices.map((p) => (
+                <button type="button" className="item" key={p.portId} onClick={() => pit.choosePort(p.portId)}>
+                  <Icon name="usb" />
+                  <div className="who">
+                    <div className="name">{p.displayName || p.portName || 'Serial port'}</div>
+                    <div className="where">{[p.displayName ? p.portName : '', p.vendorId && `USB ${p.vendorId}:${p.productId}`].filter(Boolean).join(' · ') || 'Serial port'}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div className="sheet-actions">
+              <button type="button" className="btn" onClick={() => pit.choosePort('')}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(state.error || note) && (
+        <div className={`toast${state.error ? '' : ' good'}`} role="status">
+          <span className="dot" />
+          <span>{state.error ?? note}</span>
+          <button type="button" className="btn small quiet" onClick={() => { pit.clearError(); setNote(null); }}>Dismiss</button>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,247 @@
+// The monitor speaks plain text lines at 57600 baud. Data lines are CSV,
+// lines starting with "#" are status and replies. This file turns a line
+// into a typed message and builds the commands the app sends.
+
+export const NUM_BAYS = 15;
+export const BAUD = 57600;
+
+export type BayState = 'EMPTY' | 'CHARGING' | 'TAPER' | 'FULL' | 'IDLE' | 'FAULT';
+export type QueueMark = '-' | 'Q' | 'N' | 'U';
+
+export interface Reading {
+  tag: 'E' | 'S' | 'L';
+  time: string; // "2026-11-15T09:00:00" in rack-local time, "" if the clock is not set
+  boot: number;
+  upS: number;
+  bay: number;
+  charger: number;
+  bank: number;
+  state: BayState;
+  volts: number;
+  amps: number;
+  pct: number;
+  ah: number;
+  chargeMin: number;
+  fullMin: number;
+  batt: number; // battery id in this bay, 0 = unassigned
+  q: QueueMark; // place in the match order: none, waiting, next, used
+  v0: number; // volts when plugged in, 0 = not measured
+}
+
+export interface SessionRecord {
+  seq: number;
+  end: string; // rack-local time the battery left, "" if the clock was not set
+  batt: number;
+  bay: number;
+  full: boolean;
+  ah: number;
+  chargeMin: number;
+  v0: number;
+  restV: number;
+}
+
+export interface OrderItem {
+  bay: number;
+  used: boolean;
+}
+
+export const FLAG_ORDER = 1;
+export const FLAG_RECYCLE = 2;
+
+export type Message =
+  | { kind: 'reading'; r: Reading }
+  | { kind: 'session'; s: SessionRecord }
+  | { kind: 'status'; fw: string; boot: number; clock: string | null; sess: number }
+  | { kind: 'bays'; ids: number[] }
+  | { kind: 'order'; flags: number; next: number; items: OrderItem[] }
+  | { kind: 'marks'; marks: number[] }
+  | { kind: 'set'; brightness: number }
+  | { kind: 'timeSet'; clock: string }
+  | { kind: 'timeError' }
+  | { kind: 'identify'; bay: number }
+  | { kind: 'liveOn' }
+  | { kind: 'sessionsEnd'; last: number }
+  | { kind: 'resumed'; outageS: number }
+  | { kind: 'note'; text: string };
+
+const STATES: BayState[] = ['EMPTY', 'CHARGING', 'TAPER', 'FULL', 'IDLE', 'FAULT'];
+
+function int(s: string): number {
+  return /^-?\d+$/.test(s) ? parseInt(s, 10) : NaN;
+}
+
+function num(s: string): number {
+  return /^-?\d+(\.\d+)?$/.test(s) ? parseFloat(s) : NaN;
+}
+
+function intList(parts: string[]): number[] | null {
+  const out = parts.map(int);
+  return out.length === NUM_BAYS && out.every((v) => v >= 0 && v <= 255) ? out : null;
+}
+
+/** Seconds since 2000-01-01 in rack-local time, as the firmware counts them. */
+export function epoch2000ToLocalIso(seconds: number): string {
+  if (!seconds) return '';
+  return new Date(Date.UTC(2000, 0, 1) + seconds * 1000).toISOString().slice(0, 19);
+}
+
+function parseReading(f: string[]): Reading | null {
+  // 14 fields from firmware 1.x, 17 from 2.x
+  if (f.length !== 14 && f.length !== 17) return null;
+  if (!STATES.includes(f[7] as BayState)) return null;
+  const r: Reading = {
+    tag: f[0] as Reading['tag'],
+    time: f[1],
+    boot: int(f[2]),
+    upS: int(f[3]),
+    bay: int(f[4]),
+    charger: int(f[5]),
+    bank: int(f[6]),
+    state: f[7] as BayState,
+    volts: num(f[8]),
+    amps: num(f[9]),
+    pct: int(f[10]),
+    ah: num(f[11]),
+    chargeMin: int(f[12]),
+    fullMin: int(f[13]),
+    batt: f.length === 17 ? int(f[14]) : 0,
+    q: f.length === 17 ? (f[15] as QueueMark) : '-',
+    v0: f.length === 17 ? num(f[16]) : 0,
+  };
+  const numbers = [r.boot, r.upS, r.bay, r.charger, r.bank, r.volts, r.amps, r.pct, r.ah, r.chargeMin, r.fullMin, r.batt, r.v0];
+  if (numbers.some(Number.isNaN)) return null;
+  if (r.bay < 1 || r.bay > NUM_BAYS || !'-QNU'.includes(r.q) || r.q.length !== 1) return null;
+  if (r.time && !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(r.time)) return null;
+  return r;
+}
+
+function parseSession(f: string[]): SessionRecord | null {
+  if (f.length !== 10) return null;
+  const s: SessionRecord = {
+    seq: int(f[1]),
+    end: '',
+    batt: int(f[3]),
+    bay: int(f[4]),
+    full: f[5] === '1',
+    ah: num(f[6]),
+    chargeMin: int(f[7]),
+    v0: num(f[8]),
+    restV: num(f[9]),
+  };
+  const endSeconds = int(f[2]);
+  if ([s.seq, endSeconds, s.batt, s.bay, s.ah, s.chargeMin, s.v0, s.restV].some(Number.isNaN)) return null;
+  if (s.bay < 1 || s.bay > NUM_BAYS || s.seq < 1) return null;
+  s.end = epoch2000ToLocalIso(endSeconds);
+  return s;
+}
+
+function parseStatus(f: string[]): Message | null {
+  // # fw,2.0.0,boot,12,clock,2026-11-15T09:00:00,sess,3
+  if (f.length < 6 || f[2] !== 'boot' || f[4] !== 'clock') return null;
+  const boot = int(f[3]);
+  if (Number.isNaN(boot)) return null;
+  const sess = f[6] === 'sess' ? int(f[7] ?? '') : 0;
+  return { kind: 'status', fw: f[1], boot, clock: f[5] === 'NOT SET' ? null : f[5], sess: Number.isNaN(sess) ? 0 : sess };
+}
+
+function parseOrder(f: string[]): Message | null {
+  // # order,flags,next,3,7u,1
+  const flags = int(f[1] ?? '');
+  const next = int(f[2] ?? '');
+  if (Number.isNaN(flags) || Number.isNaN(next)) return null;
+  const items: OrderItem[] = [];
+  for (const part of f.slice(3)) {
+    const m = /^(\d+)(u?)$/.exec(part);
+    if (!m) return null;
+    const bay = parseInt(m[1], 10);
+    if (bay < 1 || bay > NUM_BAYS) return null;
+    items.push({ bay, used: m[2] === 'u' });
+  }
+  return { kind: 'order', flags, next, items };
+}
+
+/** Returns null for blank lines, the CSV header, and anything garbled. */
+export function parseLine(raw: string): Message | null {
+  const line = raw.trim();
+  if (!line || line.startsWith('tag,')) return null;
+  const f = line.split(',');
+
+  if (line.startsWith('#')) {
+    const head = f[0];
+    if (head === '# fw') return parseStatus(f);
+    if (head === '# bays') {
+      const ids = intList(f.slice(1));
+      return ids ? { kind: 'bays', ids } : null;
+    }
+    if (head === '# marks') {
+      const marks = intList(f.slice(1));
+      return marks ? { kind: 'marks', marks } : null;
+    }
+    if (head === '# order') return parseOrder(f);
+    if (head === '# set') {
+      const brightness = int(f[1] ?? '');
+      return Number.isNaN(brightness) ? null : { kind: 'set', brightness };
+    }
+    if (head === '# time set') return f[1] ? { kind: 'timeSet', clock: f[1] } : null;
+    if (head === '# time error') return { kind: 'timeError' };
+    if (head === '# identify') {
+      const bay = int(f[1] ?? '');
+      return Number.isNaN(bay) ? null : { kind: 'identify', bay };
+    }
+    if (head === '# live on') return { kind: 'liveOn' };
+    if (head === '# sessions') {
+      const last = int(f[1] ?? '');
+      return Number.isNaN(last) ? null : { kind: 'sessionsEnd', last };
+    }
+    if (head.startsWith('# resumed')) {
+      const outageS = int(f[1] ?? '');
+      return Number.isNaN(outageS) ? null : { kind: 'resumed', outageS };
+    }
+    return { kind: 'note', text: line.slice(1).trim() };
+  }
+
+  if (f[0] === 'X') {
+    const s = parseSession(f);
+    return s ? { kind: 'session', s } : null;
+  }
+  if (f[0] === 'E' || f[0] === 'S' || f[0] === 'L') {
+    const r = parseReading(f);
+    return r ? { kind: 'reading', r } : null;
+  }
+  return null;
+}
+
+// ---------- commands ----------
+function pad(n: number): string {
+  return n < 10 ? '0' + n : String(n);
+}
+
+export const cmd = {
+  status: () => '?',
+  dump: () => 'G',
+  live: () => 'L',
+  setTime: (d: Date) =>
+    `T ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`,
+  assign: (bay: number, id: number) => `A ${bay} ${id}`,
+  order: (items: OrderItem[]) => ('O ' + items.map((i) => i.bay + (i.used ? 'u' : '')).join(',')).trim(),
+  flags: (flags: number) => `F ${flags}`,
+  mark: (bay: number, color: number) => `C ${bay} ${color}`,
+  brightness: (b: number) => `B ${b}`,
+  identify: (bay: number) => `I ${bay}`,
+  sessionsAfter: (seq: number) => `H ${seq}`,
+  animation: () => 'Z',
+};
+
+/** Colors the firmware knows for manual marks. Index 0 is "off". */
+export const MARK_COLORS = [
+  { name: 'Off', css: 'transparent' },
+  { name: 'White', css: '#ffffff' },
+  { name: 'Red', css: '#ff3b30' },
+  { name: 'Orange', css: '#ff6a1a' },
+  { name: 'Yellow', css: '#ffb400' },
+  { name: 'Green', css: '#30d158' },
+  { name: 'Light blue', css: '#40b0ff' },
+  { name: 'Blue', css: '#2a5cff' },
+  { name: 'Purple', css: '#9a4dff' },
+  { name: 'Pink', css: '#ff3d86' },
+];

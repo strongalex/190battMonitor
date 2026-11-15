@@ -807,8 +807,45 @@ static void testTornCheckpointWrite() {
   (void)saved;
 }
 
+// Prints what the monitor sends during a short busy stretch. The desktop
+// app's tests read this to prove both sides agree on the format.
+static void transcript() {
+  freshRack();
+  send("?");
+  send("A 1 11");
+  send("A 2 12");
+  send("A 3 13");
+  sim.plug(1, 12.9, 0);
+  sim.plug(2, 12.2, 2.0);
+  sim.bay[2].charger = false;
+  sim.plug(3, 12.1, 2.0);
+  run(15);
+  send("O 1,2,3");
+  send("F 1");
+  send("C 5 6");
+  send("B 80");
+  send("L");
+  run(31 * 60);
+  sim.pull(1);
+  run(40 * 60);
+  sim.pull(2);
+  run(5);
+  send("I 4");
+  send("T 2026-11-15 12:00:00");
+  send("G");
+  send("H 0");
+  run(2);
+  powerCut(30);
+  run(5);
+  fputs(sim.out.c_str(), stdout);
+}
+
 int main(int argc, char **argv) {
   fwPath = argc > 1 ? argv[1] : "./fw.so";
+  if (argc > 2 && std::string(argv[2]) == "--transcript") {
+    transcript();
+    return 0;
+  }
   struct { const char *name; void (*fn)(); } tests[] = {
     {"empty rack", testEmptyRack},
     {"startup animation", testStartupAnimation},

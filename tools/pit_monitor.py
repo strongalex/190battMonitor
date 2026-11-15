@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Pit PC companion for the battery charge monitor.
+"""Command-line companion for the battery charge monitor.
+
+The desktop app in desktop/ does all of this and more. This script is the
+no-install fallback for a quick look or for setting the clock.
 
   python pit_monitor.py live              live table, also saves a CSV
   python pit_monitor.py settime           set the monitor clock from this PC
@@ -17,7 +20,8 @@ import time
 
 BAUD = 57600
 FIELDS = ["tag", "time", "boot", "up_s", "bay", "charger", "bank", "state",
-          "volts", "amps", "pct", "ah", "charge_min", "full_min"]
+          "volts", "amps", "pct", "ah", "charge_min", "full_min", "batt", "q", "v0"]
+FIELDS_V1 = 14  # firmware 1.x stopped at full_min
 NUM_BAYS = 15
 
 
@@ -27,16 +31,20 @@ def parse_line(line):
     if not line or line.startswith("#") or line.startswith("tag,"):
         return None
     parts = line.split(",")
-    if len(parts) != len(FIELDS) or parts[0] not in ("E", "S", "L"):
+    if len(parts) not in (len(FIELDS), FIELDS_V1) or parts[0] not in ("E", "S", "L"):
         return None
+    if len(parts) == FIELDS_V1:
+        parts += ["0", "-", "0"]
     row = dict(zip(FIELDS, parts))
     try:
-        for key in ("boot", "up_s", "bay", "charger", "bank", "pct", "charge_min", "full_min"):
+        for key in ("boot", "up_s", "bay", "charger", "bank", "pct", "charge_min", "full_min", "batt"):
             row[key] = int(row[key])
-        for key in ("volts", "amps", "ah"):
+        for key in ("volts", "amps", "ah", "v0"):
             row[key] = float(row[key])
     except ValueError:
         return None
+    if row["state"] == "TAPER":  # the last stretch of charging
+        row["state"] = "CHARGING"
     return row
 
 
@@ -165,7 +173,7 @@ def cmd_live(args):
                 row = parse_line(line)
                 if row:
                     latest[row["bay"]] = row
-                    f.write(line + "\n")
+                    f.write(",".join(str(row[k]) for k in FIELDS) + "\n")
                     f.flush()
                 if time.time() - last_draw > 1:
                     render(latest, status, logfile)
