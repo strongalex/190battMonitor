@@ -1,0 +1,877 @@
+// Runs the real sketch against the simulated rack and checks what a person
+// would see: the lightbars and the serial log. Build and run with ./run.sh
+#include <dlfcn.h>
+#include <stdio.h>
+#include <functional>
+#include <string>
+#include <vector>
+#include "sim.h"
+#include "../batt_monitor/config.h"
+
+static const char *fwPath;
+static void *fw = nullptr;
+static void (*fwSetup)();
+static void (*fwLoop)();
+static int failures = 0;
+static int checks = 0;
+
+#define CHECK(cond)                                                     \
+  do {                                                                  \
+    checks++;                                                           \
+    if (!(cond)) {                                                      \
+      failures++;                                                       \
+      printf("  FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);          \
+    }                                                                   \
+  } while (0)
+
+#define CHECK_EQ(a, b)                                                  \
+  do {                                                                  \
+    checks++;                                                           \
+    std::string _a = (a), _b = (b);                                     \
+    if (_a != _b) {                                                     \
+      failures++;                                                       \
+      printf("  FAIL %s:%d  got \"%s\" want \"%s\"\n", __FILE__, __LINE__, _a.c_str(), _b.c_str()); \
+    }                                                                   \
+  } while (0)
+
+// ---------- driving the firmware ----------
+// Loading the sketch fresh each boot resets every global, like a real reset.
+static void boot() {
+  if (fw) dlclose(fw);
+  fw = dlopen(fwPath, RTLD_NOW | RTLD_LOCAL);
+  if (!fw) {
+    printf("cannot load firmware: %s\n", dlerror());
+    exit(2);
+  }
+  fwSetup = (void (*)())dlsym(fw, "_Z5setupv");
+  fwLoop = (void (*)())dlsym(fw, "_Z4loopv");
+  sim.bootMs = sim.wallMs;
+  sim.in.clear();
+  fwSetup();
+}
+
+static void run(double seconds) {
+  for (long k = 0; k < (long)(seconds * 200); k++) {
+    sim.advance(5);
+    fwLoop();
+  }
+}
+
+static void powerCut(double seconds) {
+  for (long k = 0; k < (long)seconds; k++) sim.advance(1000);
+  boot();
+}
+
+static void freshRack() {
+  sim = Sim();
+  boot();
+}
+
+static void send(const std::string &cmd) {
+  for (char c : "\n" + cmd + "\n") sim.in.push_back(c);
+  run(0.5);
+}
+
+static std::vector<std::string> takeLines() {
+  std::vector<std::string> lines;
+  std::string cur;
+  for (char c : sim.out) {
+    if (c == '\n') {
+      lines.push_back(cur);
+      cur.clear();
+    } else if (c != '\r') {
+      cur += c;
+    }
+  }
+  sim.out.clear();
+  return lines;
+}
+
+static std::vector<std::string> split(const std::string &s) {
+  std::vector<std::string> parts;
+  std::string cur;
+  for (char c : s) {
+    if (c == ',') {
+      parts.push_back(cur);
+      cur.clear();
+    } else {
+      cur += c;
+    }
+  }
+  parts.push_back(cur);
+  return parts;
+}
+
+// last line that starts with the prefix, or ""
+static std::string lastLine(const std::vector<std::string> &lines, const std::string &prefix) {
+  for (size_t k = lines.size(); k-- > 0;) {
+    if (lines[k].compare(0, prefix.size(), prefix) == 0) return lines[k];
+  }
+  return "";
+}
+
+static int countLines(const std::vector<std::string> &lines, const std::string &prefix) {
+  int n = 0;
+  for (const std::string &l : lines) n += l.compare(0, prefix.size(), prefix) == 0;
+  return n;
+}
+
+// last data line with this tag for a bay, split into fields, or empty
+static std::vector<std::string> dataLine(const std::vector<std::string> &lines, char tag, int bay) {
+  for (size_t k = lines.size(); k-- > 0;) {
+    std::vector<std::string> f = split(lines[k]);
+    if (f.size() == 17 && f[0].size() == 1 && f[0][0] == tag && f[4] == std::to_string(bay)) return f;
+  }
+  return {};
+}
+
+static bool sawState(const std::vector<std::string> &lines, int bay, const std::string &state) {
+  for (const std::string &l : lines) {
+    std::vector<std::string> f = split(l);
+    if (f.size() == 17 && f[0] == "E" && f[4] == std::to_string(bay) && f[7] == state) return true;
+  }
+  return false;
+}
+
+// ---------- reading the lightbars ----------
+static char colorName(uint32_t c) {
+  double r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+  double top = r > g ? (r > b ? r : b) : (g > b ? g : b);
+  if (top == 0) return '.';
+  r /= top; g /= top; b /= top;
+  if (r > 0.8 && g > 0.8 && b > 0.8) return 'W';
+  if (r == 1 && g < 0.1 && b < 0.1) return 'R';
+  if (r == 1 && g >= 0.15 && g <= 0.35 && b < 0.1) return 'O';
+  if (r == 1 && g >= 0.45 && g <= 0.7 && b < 0.1) return 'Y';
+  if (g == 1 && r < 0.1 && b < 0.1) return 'G';
+  if (b == 1 && g > 0.4 && g < 0.8 && r < 0.3) return 'B';
+  if (r == 1 && b > 0.8 && g < 0.1) return 'M';
+  if (r == 1 && g < 0.5 && b > 0.05 && b < 0.5) return 'C';  // crimson
+  return '?';
+}
+
+// the eight pixels of a bay from bottom to top, as letters
+static std::string bar(int bay) {
+  std::string s;
+  for (int level = 0; level < PIX_PER_BAR; level++) {
+    int idx = BAY_DIN_TOP[bay - 1] ? PIX_PER_BAR - 1 - level : level;
+    s += colorName(sim.pixels[BAY_CHAIN_POS[bay - 1] * PIX_PER_BAR + idx]);
+  }
+  return s;
+}
+
+// every look the bar takes over a few seconds, for blinking states
+static bool barShows(int bay, const std::string &want, double seconds = 1.2) {
+  for (int k = 0; k < (int)(seconds * 20); k++) {
+    run(0.05);
+    if (bar(bay) == want) return true;
+  }
+  return false;
+}
+
+// ---------- tests ----------
+static void testEmptyRack() {
+  freshRack();
+  std::vector<std::string> lines = takeLines();
+  CHECK(lastLine(lines, "tag,time,boot").size() > 0);
+  CHECK(lastLine(lines, "# fw").find("# fw,2.0.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(lines, "# fw").find(",sess,0") != std::string::npos);
+  CHECK_EQ(lastLine(lines, "# bays"), "# bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0");
+  CHECK_EQ(lastLine(lines, "# order"), "# order,0,0");
+  CHECK_EQ(lastLine(lines, "# set"), "# set,60");
+  run(1);
+  for (int bay = 1; bay <= 15; bay++) CHECK_EQ(bar(bay), "W.......");
+  CHECK(sim.brightness == BRIGHTNESS_DEFAULT);
+}
+
+static void testStartupAnimation() {
+  sim = Sim();
+  // watch the animation by counting crimson pixels each time the strip updates
+  int peak = 0;
+  // setup() blocks in the animation, so sample from inside delay() via show count
+  boot();
+  // after setup the strip is cleared and the frame count shows the animation ran
+  CHECK(sim.shows >= 90);
+  (void)peak;
+  run(0.2);
+  CHECK_EQ(bar(1), "W.......");
+  CHECK(millis() > 1800 && millis() < 3500);
+}
+
+static void testChargeCycle() {
+  freshRack();
+  run(1);
+  takeLines();
+  sim.plug(4, 12.2, 3.0);
+  run(1.5);
+  CHECK_EQ(bar(4), "W.......");  // not debounced yet
+
+  run(6);
+  std::vector<std::string> lines = takeLines();
+  CHECK(sawState(lines, 4, "CHARGING"));
+  CHECK_EQ(bar(4), "YYYYY...");
+  // the top lit pixel of the meter pulses, the ones under it are steady
+  uint32_t lo = 0xFFFFFF, hi = 0;
+  for (int k = 0; k < 30; k++) {
+    run(0.05);
+    uint32_t top = sim.pixels[BAY_CHAIN_POS[3] * 8 + (7 - 4)] >> 16;
+    lo = top < lo ? top : lo;
+    hi = top > hi ? top : hi;
+    CHECK(sim.pixels[BAY_CHAIN_POS[3] * 8 + 7] == COL_METER);
+  }
+  CHECK(lo < 90 && hi > 230);
+
+  run(29 * 60);
+  lines = takeLines();
+  CHECK(sawState(lines, 4, "TAPER"));
+  CHECK(barShows(4, "OOOOOOOO"));
+  std::vector<std::string> s = dataLine(lines, 'S', 4);
+  CHECK(s.size() == 17);
+  if (s.size() == 17) {
+    CHECK_EQ(s[1].substr(0, 13), "2026-11-15T09");
+    CHECK_EQ(s[5], "2");       // charger 2
+    CHECK_EQ(s[6], "1");       // bank 1
+    CHECK_EQ(s[16], "12.20");  // voltage when it was plugged in
+  }
+
+  run(45 * 60);
+  lines = takeLines();
+  CHECK(sawState(lines, 4, "FULL"));
+  CHECK_EQ(bar(4), "GGGGGGGG");
+
+  // rest an hour at full, then pull it
+  run(65 * 60);
+  takeLines();
+  sim.pull(4);
+  run(4);
+  lines = takeLines();
+  std::vector<std::string> e = dataLine(lines, 'E', 4);
+  CHECK(e.size() == 17 && e[7] == "EMPTY");
+  if (e.size() == 17) {
+    double ah = atof(e[11].c_str());
+    CHECK(ah > 2.85 && ah < 3.05);
+    int chargeMin = atoi(e[12].c_str());
+    CHECK(chargeMin >= 55 && chargeMin <= 65);
+  }
+  std::vector<std::string> x = split(lastLine(lines, "X,"));
+  CHECK(x.size() == 10);
+  if (x.size() == 10) {
+    CHECK_EQ(x[1], "1");
+    CHECK(strtoul(x[2].c_str(), nullptr, 10) == sim.rtcNow() - 2 || strtoul(x[2].c_str(), nullptr, 10) == sim.rtcNow() - 1 ||
+          strtoul(x[2].c_str(), nullptr, 10) == sim.rtcNow() - 3);
+    CHECK_EQ(x[4], "4");
+    CHECK_EQ(x[5], "1");
+    CHECK_EQ(x[8], "12.20");
+    CHECK_EQ(x[9], "13.20");
+  }
+  CHECK_EQ(bar(4), "W.......");
+
+  // the next battery in that bay starts from zero
+  sim.plug(4, 12.5, 1.5);
+  run(10);
+  e = dataLine(takeLines(), 'E', 4);
+  CHECK(e.size() == 17 && atof(e[11].c_str()) < 0.05 && e[16] == "12.50");
+}
+
+static void testNotCharging() {
+  freshRack();
+  run(1);
+  sim.bay[1].charger = false;
+  sim.plug(2, 12.1, 2.0);
+  run(3);
+  CHECK_EQ(bar(2), "W.......");
+  run(2.5);
+  CHECK_EQ(bar(2), "RRRRRRRR");  // all red: battery in, charger not charging
+  CHECK(sawState(takeLines(), 2, "IDLE"));
+  sim.bay[1].charger = true;
+  sim.bay[1].since = 0;
+  run(7);
+  CHECK(sawState(takeLines(), 2, "CHARGING"));
+  CHECK(bar(2)[0] == 'Y');
+
+  // a charged battery goes straight to green
+  sim.plug(7, 12.9, 0);
+  run(14);
+  CHECK_EQ(bar(7), "GGGGGGGG");
+}
+
+static void testSlowRampIsNotTaper() {
+  // a charger that eases in at low current must not jump the bar to taper
+  freshRack();
+  run(1);
+  sim.plug(5, 12.0, 4.0);
+  SimBay &b = sim.bay[4];
+  for (int k = 0; k < 2000; k++) {  // hold the sensor at 1.5 A and 12.6 V for 10 s
+    sim.advance(5);
+    b.v = 12.6;
+    b.i = 1.5;
+    fwLoop();
+  }
+  std::vector<std::string> lines = takeLines();
+  CHECK(sawState(lines, 5, "CHARGING"));
+  CHECK(!sawState(lines, 5, "TAPER"));
+  CHECK(bar(5)[0] == 'Y');
+}
+
+static void testFaults() {
+  freshRack();
+  sim.plug(9, 12.3, 2.0);
+  run(8);
+  takeLines();
+  sim.bay[8].sensorOk = false;
+  run(1);
+  CHECK(sawState(takeLines(), 9, "FAULT"));
+  CHECK(barShows(9, "M......."));
+  CHECK(barShows(9, "........"));
+  sim.bay[8].sensorOk = true;
+  run(8);
+  CHECK(bar(9)[0] == 'Y');
+
+  sim.muxOk = false;
+  run(1);
+  for (int bay = 1; bay <= 15; bay += 7) CHECK(barShows(bay, "M......."));
+  sim.muxOk = true;
+  run(8);
+  CHECK_EQ(bar(1), "W.......");
+}
+
+static void testBarDirection() {
+  freshRack();
+  sim.plug(1, 12.2, 3.0);  // column 1, data enters at the top
+  sim.plug(6, 12.2, 3.0);  // column 2, data enters at the bottom
+  run(8);
+  CHECK_EQ(bar(1), "YYYYY...");
+  CHECK_EQ(bar(6), "YYYYY...");
+  CHECK(sim.pixels[0 * 8 + 7] != 0 && sim.pixels[0 * 8 + 0] == 0);
+  CHECK(sim.pixels[9 * 8 + 0] != 0 && sim.pixels[9 * 8 + 7] == 0);
+}
+
+static void testCommands() {
+  freshRack();
+  run(1);
+  takeLines();
+
+  send("?");
+  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.0.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+
+  send("T 2027-03-01 08:15:30");
+  CHECK_EQ(lastLine(takeLines(), "# time"), "# time set,2027-03-01T08:15:30");
+  send("T 2027-13-01 08:15:30");
+  CHECK_EQ(lastLine(takeLines(), "# time"), "# time error");
+
+  send("A 3 7");
+  CHECK_EQ(lastLine(takeLines(), "# bays"), "# bays,0,0,7,0,0,0,0,0,0,0,0,0,0,0,0");
+  send("A 5 7");  // a battery is only ever in one bay
+  CHECK_EQ(lastLine(takeLines(), "# bays"), "# bays,0,0,0,0,7,0,0,0,0,0,0,0,0,0,0");
+  send("A 16 3");
+  CHECK_EQ(lastLine(takeLines(), "# bays"), "# bays,0,0,0,0,7,0,0,0,0,0,0,0,0,0,0");
+  send("A 15 250");
+  CHECK_EQ(lastLine(takeLines(), "# bays"), "# bays,0,0,0,0,7,0,0,0,0,0,0,0,0,0,250");
+  send("A 5 0");
+  CHECK_EQ(lastLine(takeLines(), "# bays"), "# bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,250");
+
+  send("B 120");
+  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,120");
+  CHECK(sim.brightness == 120);
+  send("B 0");
+  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,5");
+
+  send("C 4 6");
+  CHECK_EQ(lastLine(takeLines(), "# marks"), "# marks,0,0,0,6,0,0,0,0,0,0,0,0,0,0,0");
+  CHECK_EQ(bar(4), "W......B");
+  send("C 4 2");
+  CHECK_EQ(bar(4), "W......R");
+  send("C 4 99");  // no such color
+  CHECK_EQ(bar(4), "W......R");
+  send("C 0 5");
+  for (int bay = 1; bay <= 15; bay++) CHECK_EQ(bar(bay), "W......G");
+  send("C 0 0");
+  CHECK_EQ(lastLine(takeLines(), "# marks"), "# marks,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0");
+  CHECK_EQ(bar(4), "W.......");
+
+  send("I 3");
+  CHECK_EQ(lastLine(takeLines(), "# identify"), "# identify,3");
+  CHECK(barShows(3, "WWWWWWWW"));
+  CHECK(barShows(3, "........"));
+  send("I 0");
+  run(0.2);
+  CHECK_EQ(bar(3), "W.......");
+
+  send("G");
+  std::vector<std::string> lines = takeLines();
+  CHECK(countLines(lines, "# bays") == 1 && countLines(lines, "# order") == 1 &&
+        countLines(lines, "# marks") == 1 && countLines(lines, "# set") == 1);
+
+  // live lines: all 15 bays every two seconds, and they stop on their own
+  send("L");
+  run(4.2);
+  lines = takeLines();
+  CHECK(countLines(lines, "# live on") == 1);
+  CHECK(countLines(lines, "L,") >= 30 && countLines(lines, "L,") <= 45);
+  run(70);
+  takeLines();
+  run(10);
+  CHECK(countLines(takeLines(), "L,") == 0);
+
+  // junk does no harm
+  send("Q 1 2 3");
+  send("O 99,0,abc");
+  send("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+  takeLines();
+  send("G");
+  CHECK_EQ(lastLine(takeLines(), "# bays"), "# bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,250");
+}
+
+static void testSerialHoldsFrames() {
+  freshRack();
+  run(1);
+  // no LED update while a command is on its way in
+  sim.in.push_back('\n');
+  run(0.01);
+  unsigned before = sim.shows;
+  run(0.06);
+  CHECK(sim.shows == before);
+  for (char c : std::string("I 2")) sim.in.push_back(c);
+  run(0.1);
+  CHECK(sim.shows == before);
+  sim.in.push_back('\n');
+  run(0.3);
+  CHECK(sim.shows > before);
+  CHECK_EQ(lastLine(takeLines(), "# identify"), "# identify,2");
+
+  // half a command that never finishes does not freeze the bars
+  for (char c : std::string("I 9")) sim.in.push_back(c);
+  run(0.5);
+  before = sim.shows;
+  run(0.5);
+  CHECK(sim.shows > before);
+}
+
+static void testMatchOrder() {
+  freshRack();
+  for (int bay = 1; bay <= 3; bay++) sim.plug(bay, 12.9, 0);
+  run(15);
+  takeLines();
+
+  send("O 2,3,1");
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,0,2,2,3,1");
+  CHECK_EQ(bar(2), "GGGGGGGG");  // lights stay off until the order is switched on
+
+  send("F 1");
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,2,2,3,1");
+  CHECK_EQ(bar(2), "GGGGGG.B");  // light blue: use this one next
+  CHECK_EQ(bar(3), "GGGGGG..");
+  CHECK_EQ(bar(1), "GGGGGG..");
+  CHECK_EQ(bar(5), "W.......");
+
+  send("L");
+  run(3);
+  std::vector<std::string> lines = takeLines();
+  CHECK_EQ(dataLine(lines, 'L', 2)[15], "N");
+  CHECK_EQ(dataLine(lines, 'L', 3)[15], "Q");
+  CHECK_EQ(dataLine(lines, 'L', 5)[15], "-");
+
+  // taking the battery uses it, and the light moves on
+  sim.pull(2);
+  run(3);
+  lines = takeLines();
+  CHECK_EQ(lastLine(lines, "# order"), "# order,1,3,2u,3,1");
+  CHECK_EQ(bar(3), "GGGGGG.B");
+  CHECK_EQ(bar(2), "W.......");
+
+  // it comes back drained: yellow mark over the charge meter
+  sim.plug(2, 12.1, 2.5);
+  run(10);
+  CHECK_EQ(bar(2), "YYYYY..Y");
+  lines = takeLines();
+  CHECK_EQ(dataLine(lines, 'L', 2)[15], "U");
+
+  // taking a battery out of turn uses it too
+  sim.pull(1);
+  run(3);
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,3,2u,3,1u");
+
+  // the app can put things back
+  send("O 2u,3,1");
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,3,2u,3,1");
+
+  // with the order switched off, pulling a battery marks nothing
+  send("F 0");
+  sim.pull(3);
+  run(3);
+  send("G");
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,0,0,2u,3,1");
+  CHECK_EQ(bar(2).substr(6), "..");  // no mark pixel
+  CHECK(bar(2)[0] == 'Y');
+
+  // recycle: a used battery rejoins the back of the line when it is full again
+  sim.plug(3, 12.9, 0);
+  run(15);
+  send("F 3");
+  takeLines();
+  run(70 * 60);
+  lines = takeLines();
+  CHECK(sawState(lines, 2, "FULL"));
+  CHECK_EQ(lastLine(lines, "# order"), "# order,3,3,3,1,2");
+  CHECK_EQ(bar(3), "GGGGGG.B");
+  CHECK_EQ(bar(2), "GGGGGG..");
+
+  send("O");
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,3,0");
+}
+
+static void testSettingsSurviveReboot() {
+  freshRack();
+  for (int bay = 1; bay <= 3; bay++) sim.plug(bay, 12.9, 0);
+  run(15);
+  send("A 1 11");
+  send("A 2 12");
+  send("O 2,1,3");
+  send("F 1");
+  send("C 9 8");
+  send("B 200");
+  sim.pull(2);
+  run(3);
+
+  powerCut(3600);
+  std::vector<std::string> lines = takeLines();
+  CHECK(lastLine(lines, "# fw").find(",boot,2,") != std::string::npos);
+  CHECK_EQ(lastLine(lines, "# bays"), "# bays,11,12,0,0,0,0,0,0,0,0,0,0,0,0,0");
+  CHECK_EQ(lastLine(lines, "# order").substr(0, 10), "# order,1,");
+  CHECK_EQ(lastLine(lines, "# marks"), "# marks,0,0,0,0,0,0,0,0,8,0,0,0,0,0,0");
+  CHECK_EQ(lastLine(lines, "# set"), "# set,200");
+  CHECK(sim.brightness == 200);
+  run(15);
+  send("G");
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,1,2u,1,3");
+  CHECK_EQ(bar(1), "GGGGGG.B");
+  // live output does not carry over a reboot
+  run(5);
+  takeLines();
+  run(5);
+  CHECK(countLines(takeLines(), "L,") == 0);
+}
+
+static void testPowerLossKeepsCounts() {
+  freshRack();
+  sim.plug(8, 12.2, 4.0);
+  run(12 * 60);
+  takeLines();
+
+  powerCut(60);
+  run(8);
+  std::vector<std::string> lines = takeLines();
+  CHECK(lastLine(lines, "# resumed").find("# resumed counts after outage of s,") == 0);
+  std::vector<std::string> e = dataLine(lines, 'E', 8);
+  CHECK(e.size() == 17);
+  if (e.size() == 17) {
+    double ah = atof(e[11].c_str());
+    CHECK(ah > 0.55 && ah < 1.05);  // 12 min at 5 A is 1.0 Ah, the last save is under 5 min old
+    CHECK(atoi(e[12].c_str()) >= 7);
+    CHECK_EQ(e[16], "12.20");
+  }
+
+  // a long outage starts the count over
+  run(60);
+  powerCut(20 * 60);
+  run(8);
+  lines = takeLines();
+  CHECK(lastLine(lines, "# resumed").empty());
+  e = dataLine(lines, 'E', 8);
+  CHECK(e.size() == 17 && atof(e[11].c_str()) < 0.05);
+
+  // a bay that emptied during a short outage does not inherit anything
+  run(6 * 60);
+  sim.pull(8);
+  powerCut(30);
+  sim.plug(8, 12.4, 1.0);
+  run(8);
+  e = dataLine(takeLines(), 'E', 8);
+  CHECK(e.size() == 17 && atof(e[11].c_str()) < 0.05);
+}
+
+static void testFullTimerSurvivesBlip() {
+  freshRack();
+  sim.plug(3, 12.9, 0);
+  run(40 * 60);
+  takeLines();
+  powerCut(20);
+  run(15);
+  std::vector<std::string> e = dataLine(takeLines(), 'E', 3);
+  CHECK(e.size() == 17 && e[7] == "FULL");
+  if (e.size() == 17) CHECK(atoi(e[13].c_str()) >= 39);  // minutes at full carried over
+  // and the amp-hour count of a battery that finished long ago is kept too
+  freshRack();
+  sim.plug(3, 12.2, 2.0);
+  run(120 * 60);
+  takeLines();
+  powerCut(20);
+  run(15);
+  e = dataLine(takeLines(), 'E', 3);
+  CHECK(e.size() == 17 && atof(e[11].c_str()) > 1.8 && atoi(e[12].c_str()) > 40);
+}
+
+static void testNoClock() {
+  sim = Sim();
+  sim.rtcStopped = true;
+  boot();
+  std::vector<std::string> lines = takeLines();
+  CHECK(lastLine(lines, "# fw").find("clock,NOT SET") != std::string::npos);
+  sim.plug(1, 12.2, 2.0);
+  run(13 * 60);
+  lines = takeLines();
+  std::vector<std::string> s = dataLine(lines, 'S', 1);
+  CHECK(s.size() == 17);
+  if (s.size() == 17) {
+    CHECK_EQ(s[1], "");  // blank timestamp
+    CHECK(atof(s[11].c_str()) > 0.9);
+  }
+  send("T 2026-11-15 10:00:00");
+  CHECK_EQ(lastLine(takeLines(), "# time"), "# time set,2026-11-15T10:00:00");
+  run(31);
+  s = dataLine(takeLines(), 'S', 1);
+  CHECK(s.size() == 17 && s[1].find("2026-11-15T10:00") == 0);
+}
+
+static void testSessions() {
+  freshRack();
+  send("A 6 42");
+  for (int k = 0; k < 25; k++) {
+    sim.plug(6, 12.9, 0);
+    run(13);
+    sim.pull(6);
+    run(3);
+  }
+  std::vector<std::string> lines = takeLines();
+  CHECK(countLines(lines, "X,") == 25);
+  CHECK(lastLine(lines, "X,").find("X,25,") == 0);
+  CHECK(split(lastLine(lines, "X,"))[3] == "42");
+
+  // a battery that was only plugged in for a moment is not a session
+  sim.plug(6, 12.2, 2.0);
+  run(20);
+  sim.pull(6);
+  run(3);
+  CHECK(countLines(takeLines(), "X,") == 0);
+
+  powerCut(120);
+  takeLines();
+  send("?");
+  CHECK(lastLine(takeLines(), "# fw").find(",sess,25") != std::string::npos);
+
+  send("H 0");
+  run(1);
+  lines = takeLines();
+  CHECK(countLines(lines, "X,") == 20);  // the newest twenty are kept
+  CHECK(lines.size() >= 21 && lines[0].find("X,6,") == 0);
+  CHECK_EQ(lastLine(lines, "# sessions"), "# sessions,25");
+
+  send("H 23");
+  run(1);
+  lines = takeLines();
+  CHECK(countLines(lines, "X,") == 2);
+  CHECK(lastLine(lines, "X,").find("X,25,") == 0);
+
+  send("H 25");
+  run(1);
+  lines = takeLines();
+  CHECK(countLines(lines, "X,") == 0);
+  CHECK_EQ(lastLine(lines, "# sessions"), "# sessions,25");
+
+  // numbering carries on after the reboot
+  sim.plug(6, 12.9, 0);
+  run(13);
+  sim.pull(6);
+  run(3);
+  CHECK(lastLine(takeLines(), "X,").find("X,26,") == 0);
+}
+
+// Cut power after every single EEPROM byte write of a save. Whatever boots
+// next must see either the old state or the new one, never a mix.
+static void tornWrites(const char *what, std::function<void()> change,
+                       std::function<std::string()> read, const std::vector<std::string> &oldWant,
+                       const std::string &newWant) {
+  uint8_t before[1024];
+  memcpy(before, sim.eeprom, sizeof(before));
+  Sim saved = sim;
+  sim.eeWrites.clear();
+  change();
+  std::vector<std::pair<int, uint8_t>> writes = sim.eeWrites;
+  CHECK(!writes.empty());
+  CHECK_EQ(read(), newWant);
+
+  int sawOld = 0, sawNew = 0;
+  for (size_t cut = 0; cut <= writes.size(); cut++) {
+    sim = saved;
+    memcpy(sim.eeprom, before, sizeof(before));
+    for (size_t k = 0; k < cut; k++) sim.eeprom[writes[k].first] = writes[k].second;
+    boot();
+    std::string got = read();
+    if (got == newWant) sawNew++;
+    else if (got == oldWant[0] || got == oldWant.back()) sawOld++;
+    else {
+      failures++;
+      printf("  FAIL %s torn after %zu of %zu writes: got \"%s\"\n", what, cut, writes.size(), got.c_str());
+    }
+    checks++;
+  }
+  CHECK(sawOld > 0 && sawNew > 0);
+  printf("  %s: %zu byte writes, %d cuts kept the old state, %d had the new one\n", what, writes.size(), sawOld, sawNew);
+}
+
+static void testTornConfigWrite() {
+  freshRack();
+  send("A 3 7");
+  send("O 3,4,5");
+  send("B 99");
+  auto read = [] {
+    takeLines();
+    send("G");
+    std::vector<std::string> lines = takeLines();
+    return lastLine(lines, "# bays") + " " + lastLine(lines, "# order") + " " + lastLine(lines, "# set");
+  };
+  std::string oldWant = read();
+  tornWrites("config", [] { send("O 5,4,3,1u"); }, read, {oldWant},
+             "# bays,0,0,7,0,0,0,0,0,0,0,0,0,0,0,0 # order,0,0,5,4,3,1u # set,99");
+}
+
+static void testTornSessionWrite() {
+  freshRack();
+  for (int k = 0; k < 22; k++) {  // wrap the ring so the new record overwrites an old one
+    sim.plug(6, 12.9, 0);
+    run(13);
+    sim.pull(6);
+    run(3);
+  }
+  auto read = [] {
+    takeLines();
+    send("H 0");
+    run(1);
+    std::vector<std::string> lines = takeLines();
+    // every record that plays back must be whole
+    for (const std::string &l : lines) {
+      if (l[0] != 'X') continue;
+      std::vector<std::string> f = split(l);
+      if (f.size() != 10 || f[4] != "6" || f[5] != "1") return std::string("corrupt record: ") + l;
+    }
+    return std::to_string(countLines(lines, "X,")) + " records, " + lastLine(lines, "# sessions");
+  };
+  tornWrites("session", [] {
+    sim.plug(6, 12.9, 0);
+    run(13);
+    sim.pull(6);
+    run(3);
+  }, read, {"20 records, # sessions,22", "19 records, # sessions,22"}, "20 records, # sessions,23");
+  // 19 is the moment the oldest record is erased to make room
+}
+
+static void testTornCheckpointWrite() {
+  freshRack();
+  sim.plug(8, 12.2, 4.0);
+  run(6 * 60);
+  // the next periodic save lands in the following five minutes
+  auto read = [] {
+    run(8);
+    std::vector<std::string> lines = takeLines();
+    std::vector<std::string> e = dataLine(lines, 'E', 8);
+    if (e.size() != 17 || lastLine(lines, "# resumed").empty()) return std::string("not resumed");
+    double ah = atof(e[11].c_str());
+    // 6 min is 0.5 Ah and 11 min is 0.9 Ah, anything else is a mangled save
+    return std::string(ah > 0.35 && ah < 0.55 ? "older save" : ah > 0.75 && ah < 0.95 ? "newer save" : "bad count " + e[11]);
+  };
+  Sim saved = sim;
+  uint8_t before[1024];
+  memcpy(before, sim.eeprom, sizeof(before));
+  sim.eeWrites.clear();
+  run(5 * 60);
+  std::vector<std::pair<int, uint8_t>> writes = sim.eeWrites;
+  Sim after = sim;
+  CHECK(writes.size() > 4);
+  int sawOld = 0, sawNew = 0;
+  for (size_t cut = 0; cut <= writes.size(); cut++) {
+    sim = after;  // same moment in time, different amount of the save on the chip
+    memcpy(sim.eeprom, before, sizeof(before));
+    for (size_t k = 0; k < cut; k++) sim.eeprom[writes[k].first] = writes[k].second;
+    powerCut(5);
+    std::string got = read();
+    checks++;
+    if (got == "older save") sawOld++;
+    else if (got == "newer save") sawNew++;
+    else {
+      failures++;
+      printf("  FAIL checkpoint torn after %zu of %zu writes: %s\n", cut, writes.size(), got.c_str());
+    }
+  }
+  CHECK(sawOld > 0 && sawNew > 0);
+  printf("  checkpoint: %zu byte writes, %d cuts fell back to the older save, %d used the newer one\n", writes.size(), sawOld, sawNew);
+  (void)saved;
+}
+
+// Prints what the monitor sends during a short busy stretch. The desktop
+// app's tests read this to prove both sides agree on the format.
+static void transcript() {
+  freshRack();
+  send("?");
+  send("A 1 11");
+  send("A 2 12");
+  send("A 3 13");
+  sim.plug(1, 12.9, 0);
+  sim.plug(2, 12.2, 2.0);
+  sim.bay[2].charger = false;
+  sim.plug(3, 12.1, 2.0);
+  run(15);
+  send("O 1,2,3");
+  send("F 1");
+  send("C 5 6");
+  send("B 80");
+  send("L");
+  run(31 * 60);
+  sim.pull(1);
+  run(40 * 60);
+  sim.pull(2);
+  run(5);
+  send("I 4");
+  send("T 2026-11-15 12:00:00");
+  send("G");
+  send("H 0");
+  run(2);
+  powerCut(30);
+  run(5);
+  fputs(sim.out.c_str(), stdout);
+}
+
+int main(int argc, char **argv) {
+  fwPath = argc > 1 ? argv[1] : "./fw.so";
+  if (argc > 2 && std::string(argv[2]) == "--transcript") {
+    transcript();
+    return 0;
+  }
+  struct { const char *name; void (*fn)(); } tests[] = {
+    {"empty rack", testEmptyRack},
+    {"startup animation", testStartupAnimation},
+    {"charge cycle", testChargeCycle},
+    {"not charging and already full", testNotCharging},
+    {"slow ramp is not taper", testSlowRampIsNotTaper},
+    {"sensor faults", testFaults},
+    {"bar direction", testBarDirection},
+    {"commands", testCommands},
+    {"serial holds LED frames", testSerialHoldsFrames},
+    {"match order", testMatchOrder},
+    {"settings survive reboot", testSettingsSurviveReboot},
+    {"power loss keeps counts", testPowerLossKeepsCounts},
+    {"full timer survives a blip", testFullTimerSurvivesBlip},
+    {"no clock", testNoClock},
+    {"sessions", testSessions},
+    {"torn config write", testTornConfigWrite},
+    {"torn session write", testTornSessionWrite},
+    {"torn checkpoint write", testTornCheckpointWrite},
+  };
+  for (auto &t : tests) {
+    int before = failures;
+    printf("%s\n", t.name);
+    t.fn();
+    if (failures == before) printf("  ok\n");
+  }
+  printf("\n%d checks, %d failed\n", checks, failures);
+  return failures ? 1 : 0;
+}

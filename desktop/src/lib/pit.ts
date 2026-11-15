@@ -1,0 +1,510 @@
+// App state and everything that changes it. The monitor owns which battery
+// is in which bay, the match order, and the lights. The app owns the
+// battery catalog and the session history, and keeps them on this computer.
+import { useSyncExternalStore } from 'react';
+import { Link, LinkTiming, Transport, WebSerialTransport } from './link';
+import { cmd, FLAG_ORDER, Message, NUM_BAYS, OrderItem, parseLine, Reading, SessionRecord } from './protocol';
+import { Battery, sessionKey, sortSessions, StoredSession } from './health';
+import { SimRack } from './simulator';
+import { seedDemo } from './demo';
+import { load, save } from './storage';
+
+export interface BayView extends Reading {
+  at: number; // when this computer heard it
+}
+
+export interface TracePoint {
+  t: number;
+  v: number;
+  i: number;
+  pct: number;
+}
+
+export interface PortChoice {
+  portId: string;
+  displayName?: string;
+  portName?: string;
+  vendorId?: string;
+  productId?: string;
+}
+
+export interface LogLine {
+  t: number;
+  dir: 'in' | 'out';
+  text: string;
+}
+
+export interface PitState {
+  conn: 'off' | 'connecting' | 'on';
+  demo: boolean;
+  portLabel: string;
+  error: string | null;
+  status: { fw: string; boot: number; clock: string | null; sess: number } | null;
+  bays: (BayView | null)[];
+  ids: number[];
+  order: { flags: number; next: number; items: OrderItem[] };
+  marks: number[];
+  brightness: number;
+  identifyBay: number;
+  catalog: Battery[];
+  sessions: StoredSession[];
+  log: LogLine[];
+  portChoices: PortChoice[] | null; // the desktop app's own port picker
+  traceVersion: number;
+}
+
+interface Shell {
+  platform: string;
+  onPortList(cb: (ports: PortChoice[]) => void): void;
+  choosePort(portId: string): void;
+}
+
+declare global {
+  interface Window {
+    pitShell?: Shell;
+  }
+}
+
+const zeros = () => new Array<number>(NUM_BAYS).fill(0);
+
+function emptyDevice() {
+  return {
+    status: null,
+    bays: new Array<BayView | null>(NUM_BAYS).fill(null),
+    ids: zeros(),
+    order: { flags: 0, next: 0, items: [] as OrderItem[] },
+    marks: zeros(),
+    brightness: 60,
+    identifyBay: 0,
+  };
+}
+
+export class Pit {
+  state: PitState;
+  sim: SimRack | null = null;
+  readonly traces = new Map<number, TracePoint[]>();
+  private link: Link | null = null;
+  private listeners = new Set<() => void>();
+  private notifyQueued = false;
+  private keepalive: ReturnType<typeof setInterval> | null = null;
+  private identifyTimer: ReturnType<typeof setTimeout> | null = null;
+  private ns = 'pit190';
+
+  constructor(private timing?: LinkTiming) {
+    this.state = {
+      conn: 'off',
+      demo: false,
+      portLabel: '',
+      error: null,
+      ...emptyDevice(),
+      catalog: [],
+      sessions: [],
+      log: [],
+      portChoices: null,
+      traceVersion: 0,
+    };
+    this.loadLibrary();
+    if (typeof window !== 'undefined' && window.pitShell) {
+      window.pitShell.onPortList((ports) => this.set({ portChoices: ports }));
+    }
+  }
+
+  // ---------- store plumbing ----------
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+
+  getState = () => this.state;
+
+  private set(patch: Partial<PitState>) {
+    this.state = { ...this.state, ...patch };
+    if (this.notifyQueued) return;
+    this.notifyQueued = true;
+    // a burst of serial lines becomes one redraw
+    queueMicrotask(() => {
+      this.notifyQueued = false;
+      this.listeners.forEach((fn) => fn());
+    });
+  }
+
+  private loadLibrary() {
+    this.set({
+      catalog: load<Battery[]>(`${this.ns}.catalog`, []),
+      sessions: load<StoredSession[]>(`${this.ns}.sessions`, []),
+    });
+  }
+
+  private saveCatalog(catalog: Battery[]) {
+    save(`${this.ns}.catalog`, catalog);
+    this.set({ catalog });
+  }
+
+  private saveSessions(sessions: StoredSession[]) {
+    save(`${this.ns}.sessions`, sessions);
+    this.set({ sessions });
+  }
+
+  clearError() {
+    this.set({ error: null });
+  }
+
+  // ---------- connecting ----------
+  get serialSupported(): boolean {
+    return typeof navigator !== 'undefined' && 'serial' in navigator;
+  }
+
+  /** Ask for a port (interactive) or quietly reuse one already allowed. */
+  async connect(interactive: boolean): Promise<void> {
+    if (this.state.conn !== 'off') return;
+    if (!this.serialSupported) {
+      if (interactive) this.set({ error: 'This browser cannot reach USB serial ports. Use the desktop app, Chrome, or Edge.' });
+      return;
+    }
+    let port: SerialPort | undefined;
+    try {
+      if (interactive) {
+        port = await navigator.serial.requestPort();
+      } else {
+        port = (await navigator.serial.getPorts())[0];
+      }
+    } catch {
+      this.set({ portChoices: null });
+      return; // picker dismissed
+    }
+    this.set({ portChoices: null });
+    if (!port) return;
+    await this.attach(new WebSerialTransport(port), false, interactive);
+  }
+
+  choosePort(portId: string) {
+    window.pitShell?.choosePort(portId);
+    this.set({ portChoices: null });
+  }
+
+  async connectDemo(): Promise<void> {
+    if (this.state.conn !== 'off') await this.disconnect();
+    const sim = new SimRack();
+    this.sim = sim;
+    await this.attach(sim, true, true);
+  }
+
+  async attach(transport: Transport, demo: boolean, reportErrors: boolean): Promise<void> {
+    this.ns = demo ? 'pit190.demo' : 'pit190';
+    this.traces.clear();
+    this.set({ conn: 'connecting', demo, portLabel: transport.label, error: null, ...emptyDevice() });
+    this.loadLibrary();
+    if (demo && this.sim) {
+      const seeded = seedDemo(this.sim, this.state.catalog.length === 0);
+      if (seeded) {
+        this.saveCatalog(seeded.catalog);
+        this.saveSessions(seeded.sessions);
+      }
+    }
+
+    const link = new Link(
+      transport,
+      (m) => this.onMessage(m),
+      (text, dir) => this.onRaw(text, dir),
+      (reason) => this.onClosed(reason),
+      this.timing,
+    );
+    this.link = link;
+    try {
+      await link.start();
+      // Opening the port can reboot the monitor, so give it time to answer.
+      const status = await link.request(cmd.status(), (m) => m.kind === 'status', { tries: 8, replyMs: 700 });
+      if (status.kind === 'status' && !demo && this.clockNeedsSetting(status.clock)) await this.setClock();
+      await link.request(cmd.dump(), (m) => m.kind === 'set');
+      await this.syncSessions();
+      await this.goLive();
+      this.keepalive = setInterval(() => void this.goLive().catch(() => undefined), 20000);
+      this.set({ conn: 'on' });
+    } catch (err) {
+      await link.close().catch(() => undefined);
+      this.link = null;
+      this.set({
+        conn: 'off',
+        error: reportErrors ? `Could not talk to the monitor on ${transport.label}. ${(err as Error).message}.` : null,
+      });
+    }
+  }
+
+  private clockNeedsSetting(clock: string | null): boolean {
+    if (!clock) return true;
+    return Math.abs(new Date(clock).getTime() - Date.now()) > 20000;
+  }
+
+  private goLive() {
+    return this.need().request(cmd.live(), (m) => m.kind === 'liveOn' || (m.kind === 'reading' && m.r.tag === 'L'), { replyMs: 2600 });
+  }
+
+  async disconnect(): Promise<void> {
+    if (this.keepalive) clearInterval(this.keepalive);
+    this.keepalive = null;
+    const link = this.link;
+    this.link = null;
+    this.sim = null;
+    if (link) await link.close().catch(() => undefined);
+    this.set({ conn: 'off', portLabel: '' });
+  }
+
+  private onClosed(reason: string) {
+    if (this.keepalive) clearInterval(this.keepalive);
+    this.keepalive = null;
+    this.link = null;
+    this.set({ conn: 'off', error: reason === 'closed' ? null : 'The monitor was unplugged.' });
+  }
+
+  private need(): Link {
+    if (!this.link) throw new Error('Not connected to the monitor');
+    return this.link;
+  }
+
+  // ---------- incoming ----------
+  private onRaw(text: string, dir: 'in' | 'out') {
+    if (dir === 'in' && text.startsWith('L,')) return; // live lines would drown everything else
+    this.set({ log: [...this.state.log.slice(-299), { t: Date.now(), dir, text }] });
+  }
+
+  private onMessage(m: Message) {
+    switch (m.kind) {
+      case 'status':
+        this.set({ status: { fw: m.fw, boot: m.boot, clock: m.clock, sess: m.sess } });
+        break;
+      case 'timeSet':
+        if (this.state.status) this.set({ status: { ...this.state.status, clock: m.clock } });
+        break;
+      case 'bays':
+        this.set({ ids: m.ids });
+        break;
+      case 'order':
+        this.set({ order: { flags: m.flags, next: m.next, items: m.items } });
+        break;
+      case 'marks':
+        this.set({ marks: m.marks });
+        break;
+      case 'set':
+        this.set({ brightness: m.brightness });
+        break;
+      case 'session':
+        this.addSessions([m.s], 'monitor');
+        break;
+      case 'reading':
+        this.onReading(m.r);
+        break;
+      default:
+        break;
+    }
+  }
+
+  private onReading(r: Reading) {
+    const bays = [...this.state.bays];
+    const before = bays[r.bay - 1];
+    bays[r.bay - 1] = { ...r, at: Date.now() };
+    const patch: Partial<PitState> = { bays };
+    if (this.state.ids[r.bay - 1] !== r.batt) {
+      const ids = [...this.state.ids];
+      ids[r.bay - 1] = r.batt;
+      patch.ids = ids;
+    }
+
+    // a short history per bay for the live chart
+    const t = r.time ? new Date(r.time).getTime() : Date.now();
+    let trace = this.traces.get(r.bay);
+    if (!trace || r.state === 'EMPTY') {
+      trace = [];
+      this.traces.set(r.bay, trace);
+    }
+    const lastPoint = trace[trace.length - 1];
+    if (r.state !== 'EMPTY' && r.state !== 'FAULT' && (!lastPoint || t - lastPoint.t >= 20000 || before?.state !== r.state)) {
+      trace.push({ t, v: r.volts, i: r.amps, pct: r.pct });
+      if (trace.length > 720) trace.shift();
+      patch.traceVersion = this.state.traceVersion + 1;
+    }
+    this.set(patch);
+  }
+
+  // ---------- sessions ----------
+  private addSessions(records: SessionRecord[], source: StoredSession['source']): number {
+    const known = new Set(this.state.sessions.map((s) => s.key));
+    const fresh: StoredSession[] = [];
+    for (const r of records) {
+      const key = sessionKey(r);
+      if (known.has(key)) continue;
+      known.add(key);
+      fresh.push({ ...r, key, source });
+    }
+    if (fresh.length) this.saveSessions(sortSessions([...this.state.sessions, ...fresh]));
+    return fresh.length;
+  }
+
+  /** Collect sessions the monitor finished while this app was not listening. */
+  private async syncSessions() {
+    const link = this.need();
+    const syncKey = `${this.ns}.lastSeq`;
+    const ask = async (from: number) => {
+      const m = await link.request(cmd.sessionsAfter(from), (x) => x.kind === 'sessionsEnd', { replyMs: 3000 });
+      return m.kind === 'sessionsEnd' ? m.last : 0;
+    };
+    const lastSeen = this.state.demo ? 0 : load<number>(syncKey, 0);
+    let last = await ask(lastSeen);
+    if (last < lastSeen) last = await ask(0); // the monitor's memory was reset, start over
+    save(syncKey, last);
+  }
+
+  /** Read log files from the monitor's SD card. Returns how many new sessions were found. */
+  importLogText(text: string): { found: number; added: number } {
+    const records: SessionRecord[] = [];
+    for (const line of text.split(/\r?\n/)) {
+      const m = parseLine(line);
+      if (m?.kind === 'session') records.push(m.s);
+    }
+    return { found: records.length, added: this.addSessions(records, 'card') };
+  }
+
+  deleteSession(key: string) {
+    this.saveSessions(this.state.sessions.filter((s) => s.key !== key));
+  }
+
+  // ---------- catalog ----------
+  nextBatteryId(): number {
+    const taken = new Set([...this.state.catalog.map((b) => b.id), ...this.state.ids]);
+    for (let id = 1; id <= 250; id++) if (!taken.has(id)) return id;
+    return 0;
+  }
+
+  addBattery(fields: Partial<Battery> = {}): Battery | null {
+    const id = fields.id && !this.state.catalog.some((b) => b.id === fields.id) ? fields.id : this.nextBatteryId();
+    if (!id) {
+      this.set({ error: 'The catalog is full. The monitor can track 250 batteries.' });
+      return null;
+    }
+    const battery: Battery = {
+      id,
+      name: fields.name?.trim() || `Battery ${id}`,
+      year: fields.year ?? new Date().getFullYear(),
+      notes: fields.notes ?? '',
+      retired: false,
+      created: new Date().toISOString(),
+    };
+    this.saveCatalog([...this.state.catalog, battery].sort((a, b) => a.id - b.id));
+    return battery;
+  }
+
+  updateBattery(id: number, fields: Partial<Battery>) {
+    this.saveCatalog(this.state.catalog.map((b) => (b.id === id ? { ...b, ...fields, id } : b)));
+  }
+
+  async deleteBattery(id: number) {
+    const bay = this.state.ids.indexOf(id) + 1;
+    if (bay && this.state.conn === 'on') await this.assign(bay, 0);
+    this.saveCatalog(this.state.catalog.filter((b) => b.id !== id));
+  }
+
+  exportLibrary(): string {
+    return JSON.stringify({ app: 'pit-batteries', version: 1, catalog: this.state.catalog, sessions: this.state.sessions }, null, 2);
+  }
+
+  importLibrary(text: string): { batteries: number; sessions: number } {
+    const data = JSON.parse(text) as { app?: string; catalog?: Battery[]; sessions?: StoredSession[] };
+    if (data.app !== 'pit-batteries' || !Array.isArray(data.catalog)) throw new Error('That file is not a Pit Batteries backup');
+    const have = new Set(this.state.catalog.map((b) => b.id));
+    const incoming = data.catalog.filter((b) => Number.isInteger(b.id) && b.id >= 1 && b.id <= 250 && !have.has(b.id));
+    if (incoming.length) this.saveCatalog([...this.state.catalog, ...incoming].sort((a, b) => a.id - b.id));
+    const sessions = this.addSessions((data.sessions ?? []).filter((s) => Number.isInteger(s.bay)), 'card');
+    return { batteries: incoming.length, sessions };
+  }
+
+  // ---------- commands to the monitor ----------
+  private async run(what: string, job: () => Promise<unknown>) {
+    try {
+      await job();
+    } catch (err) {
+      this.set({ error: `${what} did not go through. ${(err as Error).message}.` });
+    }
+  }
+
+  assign(bay: number, id: number) {
+    return this.run('The battery change', () =>
+      this.need().request(cmd.assign(bay, id), (m) => m.kind === 'bays' && m.ids[bay - 1] === id));
+  }
+
+  setOrder(items: OrderItem[]) {
+    const want = JSON.stringify(items);
+    return this.run('The match order', () =>
+      this.need().request(cmd.order(items), (m) => m.kind === 'order' && JSON.stringify(m.items) === want));
+  }
+
+  setFlags(flags: number) {
+    return this.run('That setting', () => this.need().request(cmd.flags(flags), (m) => m.kind === 'order' && m.flags === flags));
+  }
+
+  setOrderLights(on: boolean) {
+    const flags = this.state.order.flags;
+    return this.setFlags(on ? flags | FLAG_ORDER : flags & ~FLAG_ORDER);
+  }
+
+  setMark(bay: number, color: number) {
+    return this.run('The light', () =>
+      this.need().request(cmd.mark(bay, color), (m) =>
+        m.kind === 'marks' && (bay === 0 ? m.marks.every((c) => c === color) : m.marks[bay - 1] === color)));
+  }
+
+  setBrightness(b: number) {
+    return this.run('Brightness', () => this.need().request(cmd.brightness(b), (m) => m.kind === 'set' && m.brightness === b));
+  }
+
+  identify(bay: number) {
+    if (this.identifyTimer) clearTimeout(this.identifyTimer);
+    this.set({ identifyBay: bay });
+    if (bay) this.identifyTimer = setTimeout(() => this.set({ identifyBay: 0 }), 15000);
+    return this.run('Identify', () => this.need().request(cmd.identify(bay), (m) => m.kind === 'identify' && m.bay === bay));
+  }
+
+  setClock() {
+    return this.run('Setting the clock', () =>
+      this.need().request(cmd.setTime(new Date()), (m) => m.kind === 'timeSet' || m.kind === 'timeError'));
+  }
+
+  playAnimation() {
+    return this.run('The animation', async () => {
+      // the monitor is busy for two seconds and sends nothing back
+      await this.need().request(cmd.animation(), () => true, { tries: 1, replyMs: 300 }).catch(() => undefined);
+    });
+  }
+
+  sendRaw(text: string) {
+    return this.run('The command', () => this.need().request(text, () => true, { tries: 1, replyMs: 400 }).catch(() => undefined));
+  }
+}
+
+export const pit = new Pit();
+
+export function usePit(): PitState {
+  return useSyncExternalStore(pit.subscribe, pit.getState);
+}
+
+// ---------- helpers the views share ----------
+export function batteryIn(state: PitState, bay: number): Battery | null {
+  const id = state.ids[bay - 1];
+  return id ? state.catalog.find((b) => b.id === id) ?? null : null;
+}
+
+export function batteryLabel(state: PitState, bay: number): string {
+  const id = state.ids[bay - 1];
+  if (!id) return 'Unassigned';
+  return state.catalog.find((b) => b.id === id)?.name ?? `Battery #${id}`;
+}
+
+export function bayOf(state: PitState, batteryId: number): number {
+  return state.ids.indexOf(batteryId) + 1;
+}
+
+/** The bay with the light blue pixel right now, 0 if none. */
+export function nextBay(state: PitState): number {
+  const live = state.bays.find((b) => b && b.q === 'N');
+  if (live) return live.bay;
+  const stillValid = state.bays.some((b) => b && b.q !== '-');
+  return stillValid ? 0 : state.order.next;
+}

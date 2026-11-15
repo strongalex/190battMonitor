@@ -1,0 +1,106 @@
+// Works out what a bay's lightbar is showing, the same way the firmware
+// draws it, so the screen matches the rack.
+import { BayState, MARK_COLORS, QueueMark } from './protocol';
+
+export interface Pixel {
+  color: string | null; // null = dark
+  anim?: 'pulse' | 'slow' | 'blink' | 'strobe';
+}
+
+export const LIGHT = {
+  empty: 'var(--led-idle)',
+  red: '#ff3b30',
+  yellow: '#ffb800',
+  orange: '#ff6a1a',
+  green: '#30d158',
+  blue: '#40b0ff',
+  magenta: '#ff2dd1',
+  white: '#ffffff',
+};
+
+export interface BarInput {
+  state: BayState | null; // null = nothing heard from this bay yet
+  pct: number;
+  q: QueueMark;
+  orderOn: boolean;
+  mark: number;
+  identify: boolean;
+}
+
+export const PIXELS = 8;
+
+export function barPixels(b: BarInput): Pixel[] {
+  const px: Pixel[] = Array.from({ length: PIXELS }, () => ({ color: null }));
+  if (b.identify) return px.map(() => ({ color: LIGHT.white, anim: 'strobe' as const }));
+  if (!b.state) return px;
+
+  // with marks in play the top pixel is the mark and the one under it stays dark
+  const marks = b.orderOn || b.mark > 0;
+  const h = marks ? PIXELS - 2 : PIXELS;
+  const fill = (n: number, p: Pixel) => {
+    for (let k = 0; k < n; k++) px[k] = p;
+  };
+
+  switch (b.state) {
+    case 'EMPTY':
+      px[0] = { color: LIGHT.empty };
+      break;
+    case 'CHARGING': {
+      const lit = Math.min(h, Math.max(1, Math.ceil((b.pct * h) / 75)));
+      fill(lit - 1, { color: LIGHT.yellow });
+      px[lit - 1] = { color: LIGHT.yellow, anim: 'pulse' };
+      break;
+    }
+    case 'TAPER':
+      fill(h, { color: LIGHT.orange, anim: 'slow' });
+      break;
+    case 'FULL':
+      fill(h, { color: LIGHT.green });
+      break;
+    case 'IDLE':
+      fill(h, { color: LIGHT.red });
+      break;
+    case 'FAULT':
+      px[0] = { color: LIGHT.magenta, anim: 'blink' };
+      break;
+  }
+
+  if (b.mark > 0) {
+    px[PIXELS - 1] = { color: MARK_COLORS[b.mark]?.css ?? LIGHT.white };
+  } else if (b.orderOn && b.state !== 'EMPTY') {
+    if (b.q === 'U') px[PIXELS - 1] = { color: LIGHT.yellow };
+    else if (b.q === 'N') px[PIXELS - 1] = { color: LIGHT.blue, anim: 'pulse' };
+  }
+  return px;
+}
+
+export interface StateText {
+  label: string;
+  tone: 'ready' | 'charging' | 'taper' | 'bad' | 'fault' | 'empty';
+}
+
+export function describeState(state: BayState | null, pct: number, fullMin: number): StateText {
+  switch (state) {
+    case 'FULL':
+      return { label: fullMin >= 1 ? `Ready · rested ${duration(fullMin)}` : 'Ready', tone: 'ready' };
+    case 'CHARGING':
+      return { label: `Charging · ${pct}%`, tone: 'charging' };
+    case 'TAPER':
+      return { label: `Nearly done · ${pct}%`, tone: 'taper' };
+    case 'IDLE':
+      return { label: 'Not charging', tone: 'bad' };
+    case 'FAULT':
+      return { label: 'Sensor not answering', tone: 'fault' };
+    case 'EMPTY':
+      return { label: 'Empty', tone: 'empty' };
+    default:
+      return { label: 'Waiting for data', tone: 'empty' };
+  }
+}
+
+export function duration(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
