@@ -286,7 +286,7 @@ The app is in `desktop/`. It runs as a desktop program on Windows, macOS, and Li
 
 **Run it**
 
-Install Node.js 20 or newer, then:
+Install Node.js 22.12 or newer, then:
 
 ```
 cd desktop

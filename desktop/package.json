@@ -5,13 +5,19 @@
   "description": "Desktop app for the FRC 190 pit battery charge monitor",
   "private": true,
   "main": "electron/main.cjs",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "vite build",
     "test": "vitest run",
     "app": "npm run build && electron .",
     "app:dev": "electron . --dev",
-    "dist": "npm run build && electron-builder"
+    "dist": "npm run build && electron-builder",
+    "typecheck": "tsc --noEmit",
+    "preapp": "node electron/check-node.cjs",
+    "predev": "node electron/check-node.cjs"
   },
   "build": {
     "appId": "org.team190.pitbatteries",
