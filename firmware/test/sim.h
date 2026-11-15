@@ -1,0 +1,49 @@
+// Simulated rack for running the firmware on a PC: 15 batteries and charger
+// banks behind INA260s on a TCA9548A, a DS3231, the EEPROM, the LED chain,
+// and the serial port. Time only moves when the test moves it.
+#pragma once
+#include <stdint.h>
+#include <deque>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct SimBay {
+  bool present = false;     // battery plugged in
+  bool charger = true;      // charger bank is working
+  bool sensorOk = true;     // INA260 answers
+  double rest = 12.3;       // open-circuit volts
+  double need = 0;          // amp-hours the battery still wants
+  double startDelay = 3.0;  // seconds from plug-in to charge start
+  double since = 0;
+  bool done = false;
+  double v = 0, i = 0;      // what the sensor reports
+};
+
+struct Sim {
+  uint8_t eeprom[1024];
+  std::vector<std::pair<int, uint8_t>> eeWrites;  // every byte write, in order
+  uint64_t wallMs = 0;      // never resets
+  uint64_t bootMs = 0;      // wall time of the last boot
+  bool muxOk = true;
+  bool rtcPresent = true;
+  bool rtcStopped = false;  // coin cell died
+  int64_t rtcBase = 0;      // seconds since 2000 at wallMs = rtcSetMs
+  uint64_t rtcSetMs = 0;
+  uint8_t rtcAlarm[4] = {0, 0, 0, 0};  // alarm 1 registers, kept by the coin cell
+  SimBay bay[15];           // index = bay - 1 (default SENSOR_BAY mapping)
+  uint32_t pixels[120];
+  uint8_t brightness = 0;
+  unsigned shows = 0;
+  std::string out;
+  std::deque<char> in;
+
+  Sim();
+  void advance(uint32_t ms);  // move time and the battery model
+  uint32_t rtcNow() const { return (uint32_t)(rtcBase + (int64_t)(wallMs - rtcSetMs) / 1000); }
+  void plug(int bay, double restVolts, double needAh);
+  void pull(int bay);
+};
+extern Sim sim;
+
+uint32_t epoch2000(int y, int mo, int d, int h, int mi, int s);
