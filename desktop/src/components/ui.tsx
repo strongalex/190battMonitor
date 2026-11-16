@@ -15,6 +15,7 @@ const PATHS: Record<string, ReactNode> = {
   down: <path d="M4 6.5l4 4 4-4" />,
   grip: <><path d="M5.5 4.5h.01M5.5 8h.01M5.5 11.5h.01M10.5 4.5h.01M10.5 8h.01M10.5 11.5h.01" strokeWidth="2.2" /></>,
   bolt: <path d="M8.8 2L4 9h3.4l-.6 5L12 7H8.4z" />,
+  plan: <><path d="M3.5 14V2.6" /><path d="M3.5 3h8.6l-1.9 2.8 1.9 2.8H3.5" /></>,
   usb: <><path d="M8 2.5v9.5" /><path d="M6.4 4.2L8 2.5l1.6 1.7M5 6.5v2l3 1.6M11 5.6v2.2L8 9.2" /><circle cx="8" cy="13" r="1.2" /></>,
 };
 

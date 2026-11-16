@@ -4,6 +4,8 @@ import { batteryStats } from '../lib/health';
 import { describeState } from '../lib/lights';
 import { batteryIn, batteryLabel, nextBay, pit, PitState } from '../lib/pit';
 import { FLAG_ORDER, FLAG_RECYCLE, FLAG_SKIP, NUM_BAYS, OrderItem } from '../lib/protocol';
+import { planStore, usePlan } from '../lib/planStore';
+import { PlanView } from './PlanView';
 
 /** Rested, full batteries first, then whatever is closest to done. Suspect batteries go last. */
 function suggestOrder(state: PitState): OrderItem[] {
@@ -23,6 +25,31 @@ function suggestOrder(state: PitState): OrderItem[] {
 }
 
 export function OrderView({ state }: { state: PitState }) {
+  const { mode } = usePlan();
+  return (
+    <>
+      <div className="view-head">
+        <div>
+          <h1>Match Order</h1>
+          <div className="sub">
+            {mode === 'list'
+              ? 'Line up the batteries for the day. The rack shows which one to grab.'
+              : "Plan from Match13's forecasts: the strongest batteries go to the hardest matches."}
+          </div>
+        </div>
+        <span className="grow" />
+        <div className="segmented mode-switch" role="radiogroup" aria-label="How to set the order">
+          <button type="button" role="radio" aria-checked={mode === 'list'} className={mode === 'list' ? 'on' : ''} onClick={() => planStore.setMode('list')}>List</button>
+          <button type="button" role="radio" aria-checked={mode === 'plan'} className={mode === 'plan' ? 'on' : ''} onClick={() => planStore.setMode('plan')}>Match plan</button>
+        </div>
+      </div>
+      {mode === 'list' ? <OrderList state={state} /> : <PlanView state={state} />}
+    </>
+  );
+}
+
+/** The plain, hand-built order. */
+function OrderList({ state }: { state: PitState }) {
   const on = state.conn === 'on';
   const items = state.order.items;
   const next = nextBay(state);
@@ -57,17 +84,10 @@ export function OrderView({ state }: { state: PitState }) {
 
   return (
     <>
-      <div className="view-head">
-        <div>
-          <h1>Match Order</h1>
-          <div className="sub">Line up the batteries for the day. The rack shows which one to grab.</div>
-        </div>
-        <span className="grow" />
-        <div className="head-actions">
-          <button type="button" className="btn" disabled={!on} onClick={() => void pit.setOrder(suggestOrder(state))}>Suggest an order</button>
-          <button type="button" className="btn" disabled={!on || !items.some((i) => i.used)} onClick={() => void pit.setOrder(items.map((i) => ({ ...i, used: false })))}>Reset used</button>
-          <button type="button" className="btn danger" disabled={!on || !items.length} onClick={() => void pit.setOrder([])}>Clear</button>
-        </div>
+      <div className="row" style={{ marginBottom: 14 }}>
+        <button type="button" className="btn" disabled={!on} onClick={() => void pit.setOrder(suggestOrder(state))}>Suggest an order</button>
+        <button type="button" className="btn" disabled={!on || !items.some((i) => i.used)} onClick={() => void pit.setOrder(items.map((i) => ({ ...i, used: false })))}>Reset used</button>
+        <button type="button" className="btn danger" disabled={!on || !items.length} onClick={() => void pit.setOrder([])}>Clear</button>
       </div>
 
       <div className="order-layout">

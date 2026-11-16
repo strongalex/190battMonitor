@@ -1,8 +1,10 @@
 // Desktop shell. The page talks to the monitor through Web Serial; this
-// file only opens the window and lets the page pick a serial port.
+// file opens the window, lets the page pick a serial port, and makes the
+// Match13 calls for the battery plan (see match13.cjs).
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const match13 = require('./match13.cjs');
 
 const dev = process.argv.includes('--dev');
 const page = path.join(__dirname, '..', 'dist', 'index.html');
@@ -74,6 +76,8 @@ ipcMain.on('serial:choose', (_e, portId) => {
   if (pickPort) pickPort(typeof portId === 'string' ? portId : '');
   pickPort = null;
 });
+
+match13.register(dev ? 'http://localhost:5190' : null);
 
 app.whenReady().then(() => {
   if (!dev && !fs.existsSync(page)) {

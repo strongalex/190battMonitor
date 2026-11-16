@@ -315,7 +315,7 @@ To try it with nothing plugged in, press "Try the demo rack". The demo runs sixt
 | Screen | Use |
 |---|---|
 | Rack | The 15 bays as they sit on the rack, with the same lights. Click a bay to choose its battery, see live voltage and current, blink its bar, or set a mark light. |
-| Match Order | Build the order for the day. Drag to reorder, mark batteries used, or let the app suggest an order. Switch the order lights, skipping, and reuse on and off. |
+| Match Order | Two modes. **List**, the default: build the order for the day by hand, drag to reorder, mark batteries used, or let the app suggest an order, and switch the order lights, skipping, and reuse on and off. **Match plan**: pull the event's matches from Match13 and plan which battery runs each of our matches, strongest batteries in the hardest matches. |
 | Batteries | The catalog. One entry per battery with name, year, notes, and where it is. Shows charge history, trends, and warning signals for each. |
 | History | Every finished session. Import SD card logs, export CSV, back up and restore. |
 | Monitor | Connection details, brightness, clock, a key to the lights, and a serial log with a command box. |
@@ -346,6 +346,41 @@ Use History, Back up, to move the catalog and history to another PC.
 Batteries whose sensor is not answering are never picked.
 
 A manual mark light set from the Rack screen takes over the top pixel of that bar until it is turned off. A purple mark looks the same as a used battery, so avoid it while the order lights are on.
+
+**Match plan mode**
+
+The Match Order screen opens in List mode, the plain hand-built order. Switch it to Match plan at the top right to plan from [Match13](https://www.match13.com): the app pulls the event's matches and forecasts and decides which battery goes in the robot for each of our matches.
+
+The planner only acts in Match plan mode. In List mode it does not refresh, and it never changes the rack's order, even with "Keep the rack in step" switched on. Switching back to List leaves the rack with whatever order it had, ready to edit by hand. The app remembers which mode was in use.
+
+Setting it up, once per computer:
+
+1. Make an API key on your match13.com account page. You see it once, so paste it straight into Match plan mode and press Save key.
+2. The key is stored in the desktop app's own folder, encrypted with Windows' account protection (Keychain on macOS). It is only ever sent to Match13. The page never sees it again; Remove deletes it.
+
+Match13 does not answer web pages, so this mode needs the desktop app. "Try a sample event" works anywhere and needs no key.
+
+At an event:
+
+1. Type the event key, the one The Blue Alliance uses, such as `2026mabos`. "Find 190's events" lists the team's events for the season.
+2. Press Load matches. The plan refreshes every 2 minutes after that, so played matches drop off and new playoff matches appear.
+3. Check the plan. Pick a battery by hand on any row to override it; the rest of the plan works around that choice. Switch a battery off in the strength list to leave it out.
+4. Press "Put the plan on the rack" with the monitor connected. The rack's match order becomes the planned batteries in the order they are next needed, with the order lights on. "Keep the rack in step" does this again whenever the plan changes, such as after each match.
+
+How it decides:
+
+| Part | Rule |
+|---|---|
+| How hard a match is | Our alliance's chance to win from Match13's forecast. "Hardest first" ranks the lowest chance first. "Closest first" ranks matches nearest 50 percent first, where a battery is most likely to change the result. |
+| Playoffs | With "Playoffs come first" on, every playoff match outranks every qual. |
+| Battery strength | 0 to 100, from the charge logs: health signals count half, average resting voltage of the last three charges counts 30 percent, and age counts 20 percent. Batteries with no history score in the middle. |
+| Assignment | The most important match gets the strongest battery that can be charged in time, then the next, and so on. Each battery gets a fair share of the matches, so the strongest are saved for the hard ones. |
+| Charged in time | A battery is never planned for two matches closer together than the recharge time, 75 minutes by default. With the monitor connected, a battery still charging is planned as ready in proportion to how far along it is, and a battery out of the rack is planned as needing a full charge. |
+| Times | Match13 gives no schedule times, so times are estimated at 7 minutes a match, plus 60 minutes before playoffs. Both numbers can be changed on the screen. |
+
+A row warns when no battery can be fully charged in time, or when the battery's logs say to load test it.
+
+Match13 allows 60 requests a minute and 1000 an hour per account. The plan uses one request per refresh, so about 30 an hour.
 
 **Health signals**
 
@@ -477,9 +512,9 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | `firmware/batt_monitor/config.h` | All site settings and bay mapping |
 | `firmware/test/` | PC-side firmware tests and the simulated rack |
 | `desktop/` | Desktop app |
-| `desktop/src/lib/` | Serial protocol, link, app state, health signals, demo rack |
-| `desktop/src/views/` | The five screens |
-| `desktop/electron/` | Desktop window, serial port picker, and the Windows shortcut script |
+| `desktop/src/lib/` | Serial protocol, link, app state, health signals, demo rack, battery planning |
+| `desktop/src/views/` | The five screens, and the match plan mode of Match Order |
+| `desktop/electron/` | Desktop window, serial port picker, the Windows shortcut script, and the Match13 calls |
 | `desktop/assets/` | App icon |
 | `desktop/tests/` | App tests, run with `npm test` |
 | `tools/pit_monitor.py` | Command-line tool |
