@@ -55,6 +55,7 @@ export function barInput(state: PitState, bay: number): BarInput {
     identify: state.identifyBay === bay,
     escalated: view?.state === 'IDLE' && Date.now() - view.since >= 5 * 60 * 1000,
     alert: state.alertBay === bay,
+    backup: state.ids[bay - 1] > 0 && state.backups.includes(state.ids[bay - 1]),
   };
 }
 

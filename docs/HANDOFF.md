@@ -7,8 +7,8 @@ This is the single source of truth for the pit battery charge monitor. Read it t
 | Item | State |
 |---|---|
 | Electrical design | Complete on paper. Not yet built. |
-| Firmware 2.1 | Written. Compiles for the ATmega328P with no warnings. Passes its simulated-rack tests. Never run on hardware. |
-| Desktop app | Written. Tested against the demo rack, output captured from the firmware tests, and Match13's published example data. Never used with a real serial port, a real API key, or a live stream. |
+| Firmware 2.2 | Written. Compiles for the ATmega328P with no warnings. Passes its simulated-rack tests. Never run on hardware. |
+| Desktop app | Written. Tested against the demo rack, output captured from the firmware tests, Match13's published example data, and Nexus data shaped after PitFUSION's notes. Never used with a real serial port, a real API key, or a live stream. |
 | Command-line tool | Updated for the new log columns. Serial features untested. |
 | Lightbar mounts | Concept only. No CAD yet. |
 | NFC battery ID | Not started. See Future Work. |
@@ -19,9 +19,9 @@ Treat every threshold and timing value as a starting guess until someone watches
 
 The chargers sit at the back of the battery rack, so nobody can see their status lights. This system puts a lightbar beside each of the 15 battery bays. Each bar shows whether that battery is charging, how far along it is, and when it is ready.
 
-During a competition the top light of each bar can also show the match order: light blue on the battery to use next, purple on batteries already used. Ahead of our match a white light climbs the bar of the battery to take, and the rack celebrates when we win. Red that is ignored starts blinking, and the rack dims itself overnight.
+During a competition the top light of each bar can also show the match order: light blue on the battery to use next, purple on batteries already used, steady white on the two cart backups. Ahead of our match a white light climbs the bar of the battery to take, and the rack celebrates when we win. Red that is ignored starts blinking, and the rack dims itself overnight.
 
-It keeps a log on a microSD card. A desktop app on the pit PC can plug in over USB to watch the rack, say which battery is in which bay, set the match order, plan batteries from match forecasts, track how much each match takes out of a battery, and run a full-screen pit display.
+It keeps a log on a microSD card. A desktop app on the pit PC can plug in over USB to watch the rack, say which battery is in which bay, set the match order, plan batteries from match forecasts, follow the live queue, track how much each match takes out of a battery, and run a pit display modeled on PitFUSION.
 
 The PC is optional. Everything the app sets is stored in the monitor, so the lights, the match order, and the log carry on with the PC unplugged.
 
@@ -45,6 +45,8 @@ An INA260 sensor sits in the positive wire between each charger bank and its bat
 A battery that was just plugged in shows red for a few seconds until its charger starts. Red that stays means the charger is not charging it, and after five minutes it starts blinking so it gets noticed.
 
 Two more effects come from the desktop app. The match alert is a white light climbing the bar of the battery for our next match, until that battery is pulled. The win celebration is three crimson fountains and a white flash across the whole rack.
+
+The top pixel of a bar is kept for one light at a time, in this order: a manual mark, a cart backup (steady white), then the match order (light blue next, purple used, dark waiting). A bar with none of these uses all eight pixels for charging.
 
 On power-up a crimson wave runs across the rack for two seconds. It is skipped when the monitor restarts for any reason other than power coming on, such as the PC opening the USB port.
 
@@ -189,9 +191,9 @@ Source is in `firmware/batt_monitor`. All site settings are in `config.h`. The s
 3. Pull the 10 uF capacitor off RESET. Upload fails with it fitted.
 4. Upload, then refit the capacitor.
 
-The build uses about 23.6 KB of 30.7 KB flash and about 1.6 KB of 2 KB RAM, counting the LED buffer. RAM is the tight resource. Avoid adding libraries that allocate buffers.
+The build uses about 23.8 KB of 30.7 KB flash and about 1.6 KB of 2 KB RAM, counting the LED buffer. RAM is the tight resource. Avoid adding libraries that allocate buffers.
 
-The first boot of a new EEPROM layout clears what the monitor had stored: battery ids per bay, the match order, marks, brightness and the stored sessions. Version 2.1 has a new layout, so after flashing it, connect the app and set the bays again. The app's catalog and history are not affected. Collect the stored sessions with the app before flashing.
+The first boot of a new EEPROM layout clears what the monitor had stored: battery ids per bay, the match order, marks, brightness, quiet hours, cart backups and the stored sessions. Version 2.2 has a new layout, so after flashing it, connect the app and set the bays again; the app sends its cart backups by itself. The app's catalog and history are not affected. Collect the stored sessions with the app before flashing. Version 2.2 also keeps eight spare bytes in the settings block, so a future setting can be added there without another wipe.
 
 **Design notes worth knowing**
 
@@ -200,7 +202,7 @@ The first boot of a new EEPROM layout clears what the monitor had stored: batter
 - For the same reason the firmware holds the LED frame while a serial command is arriving, and for 80 ms after any serial byte. The app sends one wake-up byte, waits, then sends the command.
 - State changes are debounced. A bay needs 2 seconds to change state, 4 seconds to go from empty to red, 10 seconds to be called full, and 30 seconds to drop from charging or full to red.
 - The percentage never counts down during a charge. Low current only counts as taper once the voltage is above `V_TAPER`, so a charger easing in does not jump the bar ahead.
-- Everything the app can change lives in one small block of EEPROM: battery id per bay, match order, manual marks, brightness.
+- Everything the app can change lives in one small block of EEPROM: battery id per bay, match order, manual marks, brightness, quiet hours, cart backups.
 - That block and the counter checkpoint are each stored twice with a checksum. A save overwrites the older copy. If power dies mid-save, the other copy is used.
 - The time is parked in the DS3231 alarm registers every 10 seconds. Those four bytes are kept alive by the coin cell and never wear out. After a restart they tell the firmware how long the power was out.
 - Resistance is read in the first instant a charger pushes full current into a freshly plugged-in battery: the voltage jump divided by the current. It includes the leads and the connector, so it is rough. Compare a battery with its own past readings.
@@ -216,7 +218,7 @@ Every command that changes something answers with a line showing the new state. 
 | `T 2026-11-12 14:30:00` | Set the clock | `# time set,...` |
 | `L` | Start or extend live output for 60 seconds | `# live on`, then `L` lines every 2 seconds |
 | `I 7` | Blink bay 7 white for 15 seconds. `I 0` stops. | `# identify,7` |
-| `G` | Print all stored settings | The four lines below |
+| `G` | Print all stored settings | The `# bays`, `# order`, `# marks`, `# set` and `# backups` lines |
 | `A 7 12` | Battery 12 is now in bay 7. Id 0 clears the bay. A battery can only be in one bay. | `# bays,` then 15 ids |
 | `O 3,7u,1` | Set the match order by bay. `u` marks a bay as used. `O` alone clears it. | `# order,flags,next bay,` then the list |
 | `F 1` | Flags, added together. 1 = order lights on. 2 = a used battery rejoins the order when full. 4 = the next light skips batteries that are not full. | `# order,...` |
@@ -225,6 +227,7 @@ Every command that changes something answers with a line showing the new state. 
 | `Q 22 6` | Quiet hours from 22:00 to 06:00. `Q 0 0` turns them off. | `# set,...` |
 | `M 7 900` | Match alert on bay 7 for up to 900 seconds. It stops early when that battery is pulled. `M 0` stops it. | `# alert,7`, then `# alert,0` when it ends |
 | `W` | Play the win celebration, about two and a half seconds | `# win` |
+| `K 7 12` | Batteries 7 and 12 are the cart backups: a steady white top light while they sit in the rack, and never picked as next. `K 0 0` clears. | `# backups,7,12` |
 | `H 12` | Replay stored sessions newer than number 12 | `X` lines, then `# sessions,` and the newest number |
 | `Z` | Play the startup animation | None |
 
@@ -323,12 +326,12 @@ To try it with nothing plugged in, press "Try the demo rack". The demo runs sixt
 
 | Screen | Use |
 |---|---|
-| Rack | The 15 bays as they sit on the rack, with the same lights. Click a bay to choose its battery, see live voltage and current, blink its bar, or set a mark light. |
+| Rack | The 15 bays as they sit on the rack, with the same lights. Hover a bay for the battery's details: live readings, health and strength, history, and the match it is down for. Click a bay to choose its battery, see live voltage and current, blink its bar, or set a mark light. |
 | Match Order | Two modes, plus the cart backups. **List**, the default: build the order for the day by hand, drag to reorder, mark batteries used, or let the app suggest an order, and switch the order lights, skipping, and reuse on and off. **Match plan**: pull the event's matches from Match13 and plan which battery runs each of our matches, strongest batteries in the hardest matches. |
 | Batteries | The catalog. One entry per battery with name, year, notes, and where it is. Shows charge history, trends, resistance, the matches it ran, and warning signals for each. The season report starts here. |
 | History | Every finished charge, and every match with the battery that ran it and the charge it used. Import SD card logs, export CSV, back up and restore. |
 | Monitor | Connection, brightness, clock, the event and its data keys, the rack effects (match alert, win celebration, quiet hours), a key to the lights, and a serial log. |
-| TV Mode | A pit display for a TV or the laptop, as its own tab. "Full screen" in its footer fills the screen with it. |
+| TV Mode | A pit display for a TV or the laptop, as its own tab, modeled on PitFUSION. "Full screen" in its footer fills the screen with it. |
 
 **Who keeps what**
 
@@ -336,23 +339,27 @@ To try it with nothing plugged in, press "Try the demo rack". The demo runs sixt
 |---|---|
 | Battery id in each bay | Battery names, years, notes |
 | Match order and used marks | Session history, and which battery ran which match |
-| Mark lights, brightness, quiet hours | The event, the last data loaded for it, plan settings, cart backups |
-| The newest 20 sessions | Match13 and Blue Alliance keys, encrypted |
+| Mark lights, brightness, quiet hours | The event, the last data loaded for it, plan settings |
+| The cart backups, sent from the app | The cart backup picks, sent to the monitor on every connect |
+| The newest 20 sessions | Match13, Blue Alliance and Nexus keys, encrypted |
 
 Use History, Back up, to move the catalog and history to another PC.
 
 **Event data**
 
-The event comes from two services. Either works alone; both is best. Set them up on the Monitor screen, or in Match plan mode.
+The event comes from three services. Any one works alone; all three is best. Set them up on the Monitor screen, or in Match plan mode.
 
 | Service | Gives | Key |
 |---|---|---|
-| [Match13](https://www.match13.com) | A forecast for every match, which the match plan needs | Your match13.com account page |
+| [Match13](https://www.match13.com) | A forecast and xP rating for every match, which the match plan needs | Your match13.com account page |
 | [The Blue Alliance](https://www.thebluealliance.com) | Real match times, results, rankings, and the event's livestreams. The win celebration needs it. | A read key from your thebluealliance.com account page |
+| [Nexus](https://frc.nexus) | The live queue: what is on the field, on deck and queuing, when our match queues, announcements and parts requests. The same feed PitFUSION uses. | A key from frc.nexus |
 
 Keys are stored in the desktop app's own folder, encrypted with Windows' account protection (Keychain on macOS), and only ever sent to their own service. The app asks each service only for the few things it needs.
 
-Type the event key, the one The Blue Alliance uses, such as `2026mabos`, and press Load event. It refreshes once a minute after that, in either Match Order mode.
+Type the event key, the one The Blue Alliance uses, such as `2026mabos`, and press Load event. It refreshes once a minute after that, in either Match Order mode, and the Nexus queue every 15 seconds. If Nexus files the event under another key, the app finds it from FIRST's event code, as PitFUSION does.
+
+**Reading the Nexus queue.** The app follows the rules PitFUSION learned at real events. A played match stays "On field" in Nexus forever, so the last one at "On field" is the match really on the field, and everything before it has been played. With nothing queuing, nothing is live: a break (named when Nexus says which), the event not started, or a playoff bracket gap. When a queue time comes due without a queue call, Nexus replaces it with its own clock; the app shows that as "expected soon" instead of a time. Practice matches are left out.
 
 **If the PC loses power or internet.** The app saves the event and the last data it loaded. When it starts again it picks the event straight back up from that copy, reconnects to the monitor by itself, and reopens the tab it was on. Alerts already sent and wins already celebrated are remembered, so nothing repeats. With no internet it keeps working from the saved data and says how old it is. While the data is stale, any match more than eight minutes past its time is taken as played, so the next match and its alert still move on. It catches up as soon as the internet is back.
 
@@ -360,7 +367,7 @@ The app only reconnects by itself to the USB adapter the monitor was last on, or
 
 **Match alert**
 
-Ahead of our next match, the app tells the monitor which battery is going: a white light climbs that battery's bar until it is pulled. It starts 15 minutes before by default; change that on the Monitor screen. The battery is the plan's choice in Match plan mode, or the rack's next battery (the light blue one) in List mode. It uses real match times from The Blue Alliance, or estimates from Match13 without it. Each match is alerted once.
+Ahead of our next match, the app tells the monitor which battery is going: a white light climbs that battery's bar until it is pulled. It starts 15 minutes ahead by default; change that on the Monitor screen. With Nexus it counts from our queue call, and starts straight away when our match is queuing or on deck. Without Nexus it counts from the match time from The Blue Alliance, or an estimate from Match13. The battery is the plan's choice in Match plan mode, or the rack's next battery (the light blue one) in List mode. Each match is alerted once.
 
 **Win celebration**
 
@@ -372,7 +379,7 @@ Set on the Monitor screen, stored in the monitor. Inside the hours the rack runs
 
 **Cart backups**
 
-Pick up to two backup batteries on the Match Order screen. They are meant to stay on the cart, fully charged, for the whole event. The match plan and "Suggest an order" never use them. TV mode marks them. If one does get used, charge it in the rack and put it back on the cart.
+Pick up to two backup batteries on the Match Order screen. They are meant to stay on the cart, fully charged, for the whole event. The match plan, "Suggest an order" and the rack's next light never use them. The app sends them to the monitor, which keeps them through power cuts: while a backup charges in the rack its bar shows a steady white top light, in whichever bay it is in. TV mode marks them too. If one does get used, charge it in the rack and put it back on the cart.
 
 **Match order**
 
@@ -431,14 +438,16 @@ A pit display in its own tab. It never goes full screen by itself: press "Full s
 
 | Part | Shows |
 |---|---|
-| Header | The event, a countdown to our next match that turns urgent under five minutes, our rank and record, the clock, and whether the rack is live, offline, or not connected |
-| Next match | Our alliance and opponents, win chance and forecast score, the field strip (on field, on deck, how many matches until us), the battery to use with its live bar, our bumper color, and the match after it |
-| Schedule | The whole event, kept scrolled to the match on the field, our matches with their win chance and battery |
-| Right column | The rack with our next matches under it, every battery with its strength and where it is, and rankings, taking turns every 20 seconds |
+| Header | The event, a countdown, our rank and record, the clock, and whether the rack is live, offline, or not connected. With Nexus the countdown is to our queue call ("Queue in 8:59", then "QUEUE NOW" while we queue or are on deck, or "Expected soon"); without it, to the match. It turns urgent under five minutes. |
+| Next match | Our alliance and opponents with their xP ratings, win chance and forecast score, the field strip (on field, on deck, and what is queuing, or the break name), the battery to use with its live bar, our bumper color, and the match after it |
+| Schedule | The whole event, kept scrolled to the match on the field, with on field, on deck and queuing badges, and our matches with their win chance and battery |
+| Right column | Tabs, which stay where you put them: the rack with our next matches under it (stream view), every battery with its strength and where it is, rankings, and Alerts: Nexus announcements and parts requests, each dismissible, with a count of new ones |
+
+Hover a battery in TV mode's rack for the same details card as on the Rack screen.
 
 A battery shows against a match only when it is known: the plan's choice in Match plan mode, or, in List mode, the rack's next battery for our next match.
 
-Footer buttons switch between two layouts, two color themes, normal or bigger text, and full screen. Text is sized to the tab, so it fits a laptop or a TV:
+Drag the dividers between the columns to resize them; each layout remembers its widths, and double-clicking a divider resets them. "Show…" in the footer switches win chance, forecast scores and xP ratings on and off. The other footer buttons switch between two layouts, two color themes, normal or bigger text, and full screen. Text is sized to the tab, so it fits a laptop or a TV:
 
 - **Stream view**, the default: the livestream front and center with the schedule under it, as PitFUSION does it. The rack moves to the right column. Streams listed for the event on The Blue Alliance appear by themselves; "Add a stream" takes any YouTube or Twitch link, saved per event. YouTube plays in place. Twitch does not allow playing inside other apps, so it opens in a window of its own, as does "Pop out" for either.
 - **Rack view**: the full rack front and center instead of the stream.
@@ -559,7 +568,10 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | Whole rack is dim | Quiet hours, or three hours with nothing charging. Anything happening wakes it. |
 | A bar blinks red | It has been red, not charging, for over five minutes. Check that charger. |
 | A white light climbs one bar | The match alert: that battery is for our next match. It stops when the battery is pulled. |
-| Countdown or alert is off by minutes | No Blue Alliance key, so match times are estimates. Add the key, or adjust minutes per match. |
+| Countdown or alert is off by minutes | No Blue Alliance or Nexus key, so match times are estimates. Add a key, or adjust minutes per match. |
+| Steady white top light on a bar | That battery is a cart backup. It is charging in the rack and will not be picked as next. |
+| TV Mode says "Expected soon" or "Paused" | Nexus has nothing firm: a break, a playoff bracket gap, or the queue running late. It updates within 15 seconds of the next queue call. |
+| No Alerts in TV Mode | Announcements and parts requests come from Nexus. Add its key. |
 | App says "No connection" | No internet. It is working from saved data; nothing to do. |
 | TV Mode stream is black | No internet, or the stream has not started. Try "Pop out". |
 | Twitch stream does not play in TV Mode | Expected. Twitch opens in its own window. |
@@ -572,6 +584,8 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 - The Nano has about 7 KB of flash and about 400 bytes of RAM left. Large new features need a bigger controller.
 - Resistance readings are rough and include the leads. They are for comparing a battery with itself over time.
 - Without a Blue Alliance key, match times are estimates and the win celebration cannot run.
+- Nexus practice matches are not shown; the app plans quals and playoffs.
+- The Nexus handling follows PitFUSION's notes and a sample built from them. It has not been checked against a live Nexus feed.
 - Charge used per match needs the app running at the event, since it ties matches to pulls as they happen.
 - The app cannot read the SD card through the monitor. Pull the card and import its files.
 - EEPROM is rated for about 100,000 writes. Saves alternate between two copies, so at one save per 5 minutes of charging that is roughly two years of continuous charging time.
@@ -593,9 +607,10 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | `firmware/batt_monitor/config.h` | All site settings and bay mapping |
 | `firmware/test/` | PC-side firmware tests and the simulated rack |
 | `desktop/` | Desktop app |
-| `desktop/src/lib/` | Serial protocol, link, app state, health signals, demo rack, event data, battery planning, match log, streams |
-| `desktop/src/views/` | The five screens, the match plan mode, TV mode, and the season report |
-| `desktop/electron/` | Desktop window, serial port picker, the Windows shortcut script, and the Match13 and Blue Alliance calls |
+| `desktop/src/lib/` | Serial protocol, link, app state, health signals, demo rack, event data (Match13, The Blue Alliance, Nexus), battery planning, match log, streams |
+| `desktop/src/views/` | The screens, the match plan mode, TV mode, and the season report |
+| `desktop/src/components/` | Shared pieces: lightbars, charts, event setup, the hover details card, tables |
+| `desktop/electron/` | Desktop window, serial port picker, the Windows shortcut script, and the Match13, Blue Alliance and Nexus calls |
 | `desktop/assets/` | App icon |
 | `desktop/tests/` | App tests, run with `npm test` |
 | `tools/pit_monitor.py` | Command-line tool |

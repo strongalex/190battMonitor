@@ -60,6 +60,7 @@ export type Message =
   | { kind: 'marks'; marks: number[] }
   | { kind: 'set'; brightness: number; quietFrom: number; quietTo: number; quietNow: boolean }
   | { kind: 'alert'; bay: number }
+  | { kind: 'backups'; ids: number[] }
   | { kind: 'win' }
   | { kind: 'timeSet'; clock: string }
   | { kind: 'timeError' }
@@ -196,6 +197,10 @@ export function parseLine(raw: string): Message | null {
       return Number.isNaN(bay) ? null : { kind: 'alert', bay };
     }
     if (head === '# win') return { kind: 'win' };
+    if (head === '# backups') {
+      const ids = [int(f[1] ?? ''), int(f[2] ?? '')];
+      return ids.some(Number.isNaN) ? null : { kind: 'backups', ids };
+    }
     if (head === '# time set') return f[1] ? { kind: 'timeSet', clock: f[1] } : null;
     if (head === '# time error') return { kind: 'timeError' };
     if (head === '# identify') {
@@ -247,6 +252,7 @@ export const cmd = {
   alert: (bay: number, seconds: number) => `M ${bay} ${Math.round(seconds)}`,
   win: () => 'W',
   quiet: (from: number, to: number) => `Q ${from} ${to}`,
+  backups: (ids: number[]) => `K ${ids[0] ?? 0} ${ids[1] ?? 0}`,
 };
 
 /** Colors the firmware knows for manual marks. Index 0 is "off". */

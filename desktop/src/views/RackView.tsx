@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { barInput, Icon, LedBar, LineChart, volts } from '../components/ui';
+import { BayDetails, HoverCard } from '../components/BayDetails';
 import { describeState, duration } from '../lib/lights';
 import { batteryIn, batteryLabel, bayOf, nextBay, pit, PitState } from '../lib/pit';
 import { MARK_COLORS, NUM_BAYS } from '../lib/protocol';
@@ -19,6 +20,7 @@ function BayCard({ state, bay, selected, onSelect }: { state: PitState; bay: num
   const assigned = state.ids[bay - 1] > 0;
   const occupied = view && view.state !== 'EMPTY' && view.state !== 'FAULT';
   return (
+    <HoverCard className="bay-wrap" content={() => <BayDetails state={state} bay={bay} />}>
     <button type="button" className={`bay${selected ? ' selected' : ''}${view?.state === 'EMPTY' ? ' is-empty' : ''}${state.conn !== 'on' ? ' stale' : ''}`} onClick={onSelect}>
       <LedBar input={barInput(state, bay)} />
       <div className="bay-body">
@@ -30,6 +32,7 @@ function BayCard({ state, bay, selected, onSelect }: { state: PitState; bay: num
         </div>
       </div>
     </button>
+    </HoverCard>
   );
 }
 

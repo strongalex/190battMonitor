@@ -14,6 +14,7 @@ import { pit, PitState } from './pit';
 import { FLAG_ORDER } from './protocol';
 import { load, save } from './storage';
 import { fetchTbaEvent, fetchTbaTeamEvents, sampleTba, TbaEvent } from './tba';
+import { fetchNexus, NexusEvent, sampleNexus } from './nexus';
 
 export type OrderMode = 'list' | 'plan';
 
@@ -22,10 +23,13 @@ export interface PlanState {
   settings: PlanSettings;
   keySaved: boolean | null;     // Match13 key; null until the desktop shell has answered
   tbaKeySaved: boolean | null;
+  nexusKeySaved: boolean | null;
   busy: boolean;
   error: string | null;
   data: M13EventMatches | null; // Match13
   tba: TbaEvent | null;
+  nexus: NexusEvent | null;     // live queuing
+  nexusAt: number | null;       // when the queue was last fetched
   loadedAt: number | null;
   sample: boolean;              // showing the made-up event
   events: string[];             // the team's events this season
@@ -40,11 +44,12 @@ interface EventCache {
   eventKey: string;
   data: M13EventMatches | null;
   tba: TbaEvent | null;
+  nexus?: NexusEvent | null;
   lastOk: number;
 }
 
-const TICK_MS = 15 * 1000;
-const REFRESH_EVERY = 4;  // ticks: the event data refreshes once a minute
+const TICK_MS = 15 * 1000;  // also how often the Nexus queue refreshes, as PitFUSION does
+const REFRESH_EVERY = 4;     // ticks: forecasts, times and results refresh once a minute
 const WIN_WINDOW_MS = 20 * 60000; // only celebrate a win this fresh
 
 export function liveRack(state: PitState): LiveRack | null {
@@ -52,8 +57,8 @@ export function liveRack(state: PitState): LiveRack | null {
 }
 
 export function eventFor(plan: PlanState, now = Date.now()): EventInfo | null {
-  const age = plan.lastOk && !plan.sample ? now - plan.lastOk : 0;
-  return buildEventInfo(plan.settings.team, plan.data, plan.tba, plan.settings.cycleMin, now, age);
+  const age = plan.lastOk && !plan.sample ? now - Math.max(plan.lastOk, plan.nexusAt ?? 0) : 0;
+  return buildEventInfo(plan.settings.team, plan.data, plan.tba, plan.settings.cycleMin, now, age, plan.nexus);
 }
 
 export function planFor(plan: PlanState, state: PitState, now = Date.now()): Plan | null {
@@ -83,10 +88,13 @@ class PlanStore {
     settings: { ...DEFAULT_SETTINGS, ...load<Partial<PlanSettings>>('pit190.plan', {}) },
     keySaved: null,
     tbaKeySaved: null,
+    nexusKeySaved: null,
     busy: false,
     error: null,
     data: null,
     tba: null,
+    nexus: null,
+    nexusAt: null,
     loadedAt: null,
     sample: false,
     events: [],
@@ -114,11 +122,11 @@ class PlanStore {
   }
 
   // ---------- the data services ----------
-  private bridge(svc: 'match13' | 'tba'): M13Bridge | null {
+  private bridge(svc: 'match13' | 'tba' | 'nexus'): M13Bridge | null {
     if (this.state.sample) return svc === 'match13' ? sampleBridge : null;
     const real = typeof window !== 'undefined' ? window.pitShell?.[svc] : undefined;
     if (!real) return null;
-    if (svc === 'tba') return real;
+    if (svc !== 'match13') return real;
     return {
       ...real,
       get: async (route: string): Promise<M13Reply> => {
@@ -138,26 +146,27 @@ class PlanStore {
     this.set({
       keySaved: shell?.match13 ? await shell.match13.hasKey() : false,
       tbaKeySaved: shell?.tba ? await shell.tba.hasKey() : false,
+      nexusKeySaved: shell?.nexus ? await shell.nexus.hasKey() : false,
     });
   }
 
-  async saveKey(key: string, svc: 'match13' | 'tba' = 'match13'): Promise<boolean> {
+  async saveKey(key: string, svc: 'match13' | 'tba' | 'nexus' = 'match13'): Promise<boolean> {
     const real = window.pitShell?.[svc];
     if (!real) return false;
     const ok = await real.setKey(key);
-    const which = svc === 'match13' ? 'keySaved' : 'tbaKeySaved';
-    this.set({
-      [which]: ok || this.state[which],
-      error: ok ? null : svc === 'match13'
-        ? 'That does not look like a Match13 key. Keys start with m13_live_.'
-        : 'That does not look like a Blue Alliance read key. It is a long string of letters and numbers.',
-    });
+    const which = svc === 'match13' ? 'keySaved' : svc === 'tba' ? 'tbaKeySaved' : 'nexusKeySaved';
+    const bad = {
+      match13: 'That does not look like a Match13 key. Keys start with m13_live_.',
+      tba: 'That does not look like a Blue Alliance read key. It is a long string of letters and numbers.',
+      nexus: 'That does not look like a Nexus API key.',
+    };
+    this.set({ [which]: ok || this.state[which], error: ok ? null : bad[svc] });
     return ok;
   }
 
-  async removeKey(svc: 'match13' | 'tba' = 'match13') {
+  async removeKey(svc: 'match13' | 'tba' | 'nexus' = 'match13') {
     await window.pitShell?.[svc]?.clearKey();
-    this.set(svc === 'match13' ? { keySaved: false } : { tbaKeySaved: false, tba: null });
+    this.set(svc === 'match13' ? { keySaved: false } : svc === 'tba' ? { tbaKeySaved: false, tba: null } : { nexusKeySaved: false, nexus: null, nexusAt: null });
   }
 
   // ---------- settings ----------
@@ -172,7 +181,16 @@ class PlanStore {
     const settings = { ...this.state.settings, ...patch };
     if (!this.state.sample) save('pit190.plan', settings);
     this.set({ settings });
+    if (patch.backups) void this.syncBackups();
     void this.follow();
+  }
+
+  /** The monitor lights the cart backups and keeps them out of the order, so it has to know them. */
+  async syncBackups() {
+    if (pit.state.conn !== 'on') return;
+    const want = [this.state.settings.backups[0] ?? 0, this.state.settings.backups[1] ?? 0];
+    const have = pit.state.backups;
+    if (have[0] !== want[0] || have[1] !== want[1]) await pit.setBackups(want);
   }
 
   setLock(matchKey: string, battery: number | null) {
@@ -193,7 +211,7 @@ class PlanStore {
     const m13 = this.bridge('match13');
     const tba = this.bridge('tba');
     const key = eventKey.trim().toLowerCase();
-    if (!m13 && !tba && !this.state.sample) return;
+    if (!m13 && !tba && !this.bridge('nexus') && !this.state.sample) return;
     if (!quiet) this.set({ busy: true, error: null });
     const useM13 = m13 && (this.state.sample || this.state.keySaved);
     const useTba = this.state.sample || (tba && this.state.tbaKeySaved);
@@ -203,13 +221,17 @@ class PlanStore {
     ]);
     const data = a.status === 'fulfilled' ? a.value : null;
     const tbaData = b.status === 'fulfilled' ? b.value : null;
-    const failures = [a, b].filter((r): r is PromiseRejectedResult => r.status === 'rejected').map((r) => (r.reason as Error).message);
+    // Nexus after The Blue Alliance, which knows FIRST's code if Nexus files the event under it
+    const [c] = await Promise.allSettled([this.fetchQueue(key, tbaData?.firstCode ?? this.state.tba?.firstCode ?? null)]);
+    const nexusData = c.status === 'fulfilled' ? c.value : null;
+    const failures = [a, b, c].filter((r): r is PromiseRejectedResult => r.status === 'rejected').map((r) => (r.reason as Error).message);
     const team = String(this.state.settings.team);
-    const inEvent = !!data?.matches.some((m) => m.teams[team]) || !!tbaData?.matches.some((m) => m.red.includes(+team) || m.blue.includes(+team));
+    const inEvent = !!data?.matches.some((m) => m.teams[team]) || !!tbaData?.matches.some((m) => m.red.includes(+team) || m.blue.includes(+team))
+      || !!nexusData?.matches.some((m) => m.redTeams.includes(+team) || m.blueTeams.includes(+team));
 
-    if (!data && !tbaData) {
+    if (!data && !tbaData && !nexusData) {
       // no internet: keep working from what we have
-      this.set({ busy: false, offline: true, error: quiet ? this.state.error : failures[0] ?? 'Save a Match13 or Blue Alliance key first.' });
+      this.set({ busy: false, offline: true, error: quiet ? this.state.error : failures[0] ?? 'Save a Match13, Blue Alliance or Nexus key first.' });
       if (quiet) await this.drive();
       return;
     }
@@ -223,6 +245,8 @@ class PlanStore {
       // a quiet refresh that fails keeps what we had
       data: data ?? (quiet ? this.state.data : null),
       tba: tbaData ?? (quiet ? this.state.tba : null),
+      nexus: nexusData ?? (quiet ? this.state.nexus : null),
+      nexusAt: nexusData ? now : quiet ? this.state.nexusAt : null,
       loadedAt: now,
       lastOk: now,
       offline: failures.length > 0,
@@ -230,7 +254,7 @@ class PlanStore {
       error: quiet ? this.state.error : failures.length ? failures.join(' ') : null,
     });
     if (!this.state.sample) {
-      save('pit190.eventCache', { eventKey: key, data: this.state.data, tba: this.state.tba, lastOk: now } satisfies EventCache);
+      save('pit190.eventCache', { eventKey: key, data: this.state.data, tba: this.state.tba, nexus: this.state.nexus, lastOk: now } satisfies EventCache);
     }
     this.notePlayed();
     this.start();
@@ -259,15 +283,22 @@ class PlanStore {
     await this.checkKey();
     const cache = load<EventCache | null>('pit190.eventCache', null);
     const key = this.state.settings.eventKey;
-    if (cache && key && cache.eventKey === key && (cache.data || cache.tba) && !this.state.data && !this.state.tba) {
-      this.set({ data: cache.data, tba: cache.tba, lastOk: cache.lastOk, loadedAt: cache.lastOk, offline: true });
+    if (cache && key && cache.eventKey === key && (cache.data || cache.tba || cache.nexus) && !this.state.data && !this.state.tba) {
+      this.set({ data: cache.data, tba: cache.tba, nexus: cache.nexus ?? null, nexusAt: cache.nexus ? cache.lastOk : null, lastOk: cache.lastOk, loadedAt: cache.lastOk, offline: true });
       this.start();
     }
-    if (key && (this.state.keySaved || this.state.tbaKeySaved)) await this.load(key, true);
+    if (key && (this.state.keySaved || this.state.tbaKeySaved || this.state.nexusKeySaved)) await this.load(key, true);
+  }
+
+  /** The live queue from Nexus, when its key is saved (or the sample's). */
+  private async fetchQueue(key: string, firstCode: string | null): Promise<NexusEvent | null> {
+    if (this.state.sample) return sampleNexus();
+    const nexus = this.state.nexusKeySaved ? this.bridge('nexus') : null;
+    return nexus ? fetchNexus(nexus, key, firstCode) : null;
   }
 
   async openSample() {
-    this.set({ sample: true, data: null, tba: null, events: [] });
+    this.set({ sample: true, data: null, tba: null, nexus: null, nexusAt: null, events: [] });
     await this.load(SAMPLE_EVENT);
   }
 
@@ -276,6 +307,8 @@ class PlanStore {
       sample: false,
       data: null,
       tba: null,
+      nexus: null,
+      nexusAt: null,
       loadedAt: null,
       lastOk: null,
       offline: false,
@@ -308,9 +341,21 @@ class PlanStore {
 
   private async onTick() {
     this.ticks++;
-    const live = !this.state.sample && (this.state.data || this.state.tba);
-    if (live && this.ticks % REFRESH_EVERY === 0) await this.load(this.state.settings.eventKey, true);
-    else await this.drive();
+    const live = !this.state.sample && (this.state.data || this.state.tba || this.state.nexus);
+    if (live && this.ticks % REFRESH_EVERY === 0) {
+      await this.load(this.state.settings.eventKey, true);
+      return;
+    }
+    if (live && this.state.nexusKeySaved) {
+      // the queue moves faster than anything else, so it refreshes every tick
+      try {
+        const q = await this.fetchQueue(this.state.nexus?.eventKey ?? this.state.settings.eventKey, this.state.tba?.firstCode ?? null);
+        if (q) this.set({ nexus: q, nexusAt: Date.now() });
+      } catch {
+        // keep the last queue; it goes stale and the display says so
+      }
+    }
+    await this.drive();
   }
 
   /** Send the plan's order to the rack and switch the order lights on. */
@@ -352,8 +397,11 @@ class PlanStore {
     const s = this.state.settings;
 
     const next = info.next;
-    if (s.alerts && next?.time && this.alerted[next.key] === undefined) {
-      const minutes = (next.time - now) / 60000;
+    if (s.alerts && next && this.alerted[next.key] === undefined) {
+      // with Nexus: ahead of the queue call, and at once when ours is queuing or on deck
+      const due = next.queueTime ?? (next.queueSoon ? now : next.time);
+      const live = next.status === 'Now queuing' || next.status === 'On deck';
+      const minutes = live ? 0 : due ? (due - now) / 60000 : Infinity;
       const bay = this.bayFor(next.key);
       if (bay && minutes <= s.alertLeadMin && minutes > -10) {
         this.alerted[next.key] = bay;
@@ -375,6 +423,14 @@ class PlanStore {
 }
 
 export const planStore = new PlanStore();
+
+// on every connect, make sure the rack has this computer's cart backups
+let wasOn = false;
+pit.subscribe(() => {
+  const on = pit.state.conn === 'on';
+  if (on && !wasOn) void planStore.syncBackups();
+  wasOn = on;
+});
 
 export function usePlan(): PlanState {
   return useSyncExternalStore(planStore.subscribe, planStore.getState);

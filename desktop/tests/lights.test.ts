@@ -24,6 +24,13 @@ describe('lightbar preview matches the firmware', () => {
     expect(bar({ orderOn: true, q: 'U', state: 'EMPTY' })).toBe('w.......');
   });
 
+  it('marks a cart backup with steady white on top, only while it is in the rack', () => {
+    expect(bar({ backup: true })).toBe('GGGGGGGW');
+    expect(bar({ backup: true, state: 'CHARGING', pct: 30 })).toBe('YYY....W');
+    expect(bar({ backup: true, state: 'EMPTY' })).toBe('w.......');
+    expect(bar({ backup: true, mark: 2 })).toBe('GGGGGGGR'); // a manual mark wins
+  });
+
   it('shows the other states', () => {
     expect(bar({ state: 'IDLE' })).toBe('RRRRRRRR');
     expect(bar({ state: 'TAPER', pct: 90 })).toBe('OOOOOOOO');

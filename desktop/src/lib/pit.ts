@@ -58,6 +58,7 @@ export interface PitState {
   quietFrom: number;    // quiet hours, from == to means off
   quietTo: number;
   quietNow: boolean;    // the rack is dimmed right now
+  backups: number[];    // cart backup battery ids, as the monitor has them
   catalog: Battery[];
   pulls: Pull[];        // recent pulls, newest last, for the match log
   sessions: StoredSession[];
@@ -70,6 +71,7 @@ interface Shell {
   platform: string;
   match13?: import('./match13').M13Bridge;
   tba?: import('./match13').M13Bridge;
+  nexus?: import('./match13').M13Bridge;
   savePdf?: (name: string) => Promise<string | null>;
   openStream?: (url: string) => void;
   onPortList(cb: (ports: PortChoice[]) => void): void;
@@ -127,6 +129,7 @@ function emptyDevice() {
     quietFrom: 0,
     quietTo: 0,
     quietNow: false,
+    backups: [0, 0],
   };
 }
 
@@ -347,6 +350,9 @@ export class Pit {
       case 'alert':
         this.set({ alertBay: m.bay });
         break;
+      case 'backups':
+        this.set({ backups: m.ids });
+        break;
       case 'session':
         this.addSessions([m.s], 'monitor');
         break;
@@ -543,6 +549,13 @@ export class Pit {
   /** Point the rack at the battery for our next match. Bay 0 stops it. */
   alert(bay: number, seconds: number) {
     return this.run('The match alert', () => this.need().request(cmd.alert(bay, seconds), (m) => m.kind === 'alert' && m.bay === bay));
+  }
+
+  /** Tell the monitor which two batteries are the cart backups. */
+  setBackups(ids: number[]) {
+    const want = [ids[0] ?? 0, ids[1] ?? 0];
+    return this.run('The cart backups', () =>
+      this.need().request(cmd.backups(want), (m) => m.kind === 'backups' && m.ids[0] === want[0] && m.ids[1] === want[1]));
   }
 
   celebrate() {

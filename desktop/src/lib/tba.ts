@@ -30,6 +30,7 @@ export interface TbaEvent {
   matches: TbaMatch[];
   rankings: TbaRank[];
   streams: Stream[];         // the event's listed webcasts
+  firstCode: string | null;  // FIRST's own event code, for finding the event on Nexus
 }
 
 function explain(r: M13Reply): string {
@@ -104,11 +105,12 @@ export async function fetchTbaEvent(bridge: M13Bridge, eventKey: string): Promis
     bridge.get(`/api/v3/event/${eventKey}/rankings`),
   ]);
   for (const r of [info, matches]) if (r.status !== 200) throw new M13Error(explain(r));
-  const name = (info.body as { short_name?: unknown; name?: unknown; webcasts?: unknown } | null);
+  const name = (info.body as { short_name?: unknown; name?: unknown; webcasts?: unknown; first_event_code?: unknown } | null);
   return {
     eventKey,
     name: typeof name?.name === 'string' ? name.name : eventKey,
     streams: streamsFromWebcasts(name?.webcasts),
+    firstCode: typeof name?.first_event_code === 'string' ? name.first_event_code : null,
     matches: readTbaMatches(matches.body),
     rankings: ranks.status === 200 ? readTbaRankings(ranks.body) : [],
   };
@@ -172,5 +174,5 @@ export function sampleTba(now = Date.now(), team = 190): TbaEvent {
     .map(([t, r]) => ({ team: t, wins: r.w, losses: r.l, ties: r.t, rp: Math.round((r.rp / Math.max(1, r.played)) * 100) / 100 }))
     .sort((a, b) => (b.rp ?? 0) - (a.rp ?? 0) || b.wins - a.wins)
     .map((r, k) => ({ rank: k + 1, ...r }));
-  return { eventKey: SAMPLE_EVENT, name: 'Sample District Event', matches, rankings, streams: [] };
+  return { eventKey: SAMPLE_EVENT, name: 'Sample District Event', matches, rankings, streams: [], firstCode: null };
 }

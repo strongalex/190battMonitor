@@ -14,14 +14,31 @@ export function ago(t: number | null): string {
   return m < 90 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
 }
 
-function KeyRow({ plan, svc }: { plan: PlanState; svc: 'match13' | 'tba' }) {
+const SERVICES = {
+  match13: {
+    name: 'Match13',
+    what: 'forecasts, for the match plan',
+    where: <a href="https://www.match13.com/account" target="_blank" rel="noreferrer">match13.com account page</a>,
+    hint: 'm13_live_…',
+  },
+  tba: {
+    name: 'The Blue Alliance',
+    what: 'match times, results, rankings and streams',
+    where: <a href="https://www.thebluealliance.com/account" target="_blank" rel="noreferrer">thebluealliance.com account page</a>,
+    hint: 'Read API key',
+  },
+  nexus: {
+    name: 'Nexus',
+    what: 'live queuing, announcements and parts requests',
+    where: <a href="https://frc.nexus/" target="_blank" rel="noreferrer">frc.nexus</a>,
+    hint: 'Nexus API key',
+  },
+};
+
+function KeyRow({ plan, svc }: { plan: PlanState; svc: 'match13' | 'tba' | 'nexus' }) {
   const [key, setKey] = useState('');
-  const saved = svc === 'match13' ? plan.keySaved : plan.tbaKeySaved;
-  const name = svc === 'match13' ? 'Match13' : 'The Blue Alliance';
-  const what = svc === 'match13' ? 'forecasts, for the match plan' : 'match times, results and rankings';
-  const where = svc === 'match13'
-    ? <a href="https://www.match13.com/account" target="_blank" rel="noreferrer">match13.com account page</a>
-    : <a href="https://www.thebluealliance.com/account" target="_blank" rel="noreferrer">thebluealliance.com account page</a>;
+  const saved = svc === 'match13' ? plan.keySaved : svc === 'tba' ? plan.tbaKeySaved : plan.nexusKeySaved;
+  const { name, what, where, hint } = SERVICES[svc];
   if (saved) {
     return (
       <div className="row key-row">
@@ -33,9 +50,9 @@ function KeyRow({ plan, svc }: { plan: PlanState; svc: 'match13' | 'tba' }) {
   }
   return (
     <form className="key-row stack" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); void planStore.saveKey(key, svc).then((ok) => ok && setKey('')); }}>
-      <div><b>{name}</b> <span className="muted">· {what}. Make a {svc === 'tba' ? 'read ' : ''}key on your {where}.</span></div>
+      <div><b>{name}</b> <span className="muted">· {what}. Get a {svc === 'tba' ? 'read ' : ''}key {svc === 'nexus' ? 'at' : 'on your'} {where}.</span></div>
       <div className="row" style={{ flexWrap: 'nowrap' }}>
-        <input className="input" type="password" autoComplete="off" spellCheck={false} placeholder={svc === 'match13' ? 'm13_live_…' : 'Read API key'}
+        <input className="input" type="password" autoComplete="off" spellCheck={false} placeholder={hint}
           value={key} onChange={(e) => setKey(e.target.value)} aria-label={`${name} key`} />
         <button type="submit" className="btn" disabled={!key.trim()}>Save key</button>
       </div>
@@ -48,15 +65,16 @@ export function KeysCard({ plan }: { plan: PlanState }) {
     return (
       <div className="card pad stack">
         <h2 style={{ margin: 0 }}>Match data</h2>
-        <div className="muted">Match13 and The Blue Alliance only answer apps, not web pages, so live match data needs the desktop app. The sample event works here.</div>
+        <div className="muted">Match13, The Blue Alliance and Nexus only answer apps, not web pages, so live match data needs the desktop app. The sample event works here.</div>
       </div>
     );
   }
   return (
     <div className="card pad stack">
-      <h2 style={{ margin: 0 }}>Match data <small>either works, both is best</small></h2>
+      <h2 style={{ margin: 0 }}>Match data <small>any one works, all three is best</small></h2>
       <KeyRow plan={plan} svc="match13" />
       <KeyRow plan={plan} svc="tba" />
+      <KeyRow plan={plan} svc="nexus" />
       <div className="faint" style={{ fontSize: 11 }}>Keys are stored encrypted on this computer and only ever sent to their own service.</div>
     </div>
   );
@@ -66,8 +84,8 @@ export function EventCard({ plan }: { plan: PlanState }) {
   const s = plan.settings;
   const [eventKey, setEventKey] = useState(s.eventKey);
   useEffect(() => setEventKey(s.eventKey), [s.eventKey]);
-  const live = planStore.canCallMatch13 && (plan.keySaved || plan.tbaKeySaved);
-  const loaded = plan.data || plan.tba;
+  const live = planStore.canCallMatch13 && (plan.keySaved || plan.tbaKeySaved || plan.nexusKeySaved);
+  const loaded = plan.data || plan.tba || plan.nexus;
 
   if (plan.sample) {
     return (
@@ -98,7 +116,7 @@ export function EventCard({ plan }: { plan: PlanState }) {
       <div className={`event-status${plan.offline && loaded ? ' offline' : ''}`}>
         {!loaded && 'The event key is the one The Blue Alliance uses: the year, then the event code.'}
         {loaded && plan.offline && `No connection · working from data saved ${ago(plan.lastOk)} · trying again every minute`}
-        {loaded && !plan.offline && `Updated ${ago(plan.lastOk)} · refreshes every minute${plan.tba ? '' : ' · times are estimates without The Blue Alliance'}`}
+        {loaded && !plan.offline && `Updated ${ago(plan.lastOk)} · ${plan.nexus ? 'queue every 15 seconds, the rest' : 'refreshes'} every minute${plan.tba || plan.nexus ? '' : ' · times are estimates without The Blue Alliance or Nexus'}`}
         {plan.remaining ? ` · ${plan.remaining} Match13 requests left this minute` : ''}
       </div>
     </form>
@@ -143,7 +161,7 @@ export function BackupsCard({ plan, state }: { plan: PlanState; state: PitState 
         );
       })}
       <div className="faint" style={{ fontSize: 11 }}>
-        Charge them before the event and leave them on the cart. The plan and suggested orders never use them. If one does get used, charge it in the rack and put it back.
+        Charge them before the event and leave them on the cart. The plan, suggested orders and the rack's next light never use them. While one charges in the rack its bar has a steady white top light. If one does get used, charge it and put it back.
       </div>
     </div>
   );

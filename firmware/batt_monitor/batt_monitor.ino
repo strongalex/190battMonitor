@@ -62,6 +62,8 @@ struct Config {
   uint8_t brightness;
   uint8_t quietFrom;        // quiet hours, by the clock; from == to means off
   uint8_t quietTo;
+  uint8_t backup[2];        // battery ids of the cart backups, 0 = none
+  uint8_t reserved[8];      // room for new settings without moving the EEPROM layout
 } __attribute__((packed));
 
 struct CheckpointSlot {
@@ -95,7 +97,7 @@ struct Clock {
 };
 
 // EEPROM layout. Config and checkpoint are stored twice, see saveBlock().
-const uint16_t EE_MAGIC = 0xB193;
+const uint16_t EE_MAGIC = 0xB194;
 const int EE_ADDR_MAGIC = 0;
 const int EE_ADDR_BOOT = 2;
 const int EE_ADDR_CFG = 4;
@@ -329,6 +331,14 @@ float unpackV(uint8_t b) { return b ? 10.0 + b * 0.02 : 0.0; }
 
 uint16_t bayBit(uint8_t bay) { return (uint16_t)1 << bay; }
 
+// ---------- cart backups ----------
+// The cart backups are kept out of the rotation. Their bars carry a steady
+// white top pixel while they sit in the rack.
+bool isBackup(uint8_t bay) {
+  uint8_t id = cfg.batt[bay];
+  return id && (id == cfg.backup[0] || id == cfg.backup[1]);
+}
+
 // ---------- match order ----------
 // The first battery in the order that is in its bay and not yet used.
 // With CF_SKIP, the first one of those that is full, if any is.
@@ -339,7 +349,7 @@ void findNext() {
     uint8_t bay = SENSOR_BAY[n] - 1;
     uint8_t r = cfg.rank[bay];
     uint8_t st = slots[n].state;
-    if (!r || (cfg.used & bayBit(bay)) || st == EMPTY || st == FAULT) continue;
+    if (!r || (cfg.used & bayBit(bay)) || st == EMPTY || st == FAULT || isBackup(bay)) continue;
     if (r < best) {
       best = r;
       first = bay + 1;
@@ -722,8 +732,14 @@ void printOrder() {
   Serial.println();
 }
 
-// what: 1 = battery ids, 2 = match order, 4 = manual marks, 8 = settings
+// what: 1 = battery ids, 2 = match order, 4 = manual marks, 8 = settings, 16 = cart backups
 void printConfig(uint8_t what) {
+  if (what & 16) {
+    Serial.print(F("# backups,"));
+    Serial.print(cfg.backup[0]);
+    comma();
+    Serial.println(cfg.backup[1]);
+  }
   if (what & 1) printBayList(F("# bays"), cfg.batt);
   if (what & 2) printOrder();
   if (what & 4) printBayList(F("# marks"), cfg.mark);
@@ -941,7 +957,9 @@ void fillBar(uint8_t bay, uint8_t height, uint32_t color) {
 uint32_t markColor(const Slot &s, uint8_t bay, uint32_t now) {
   uint8_t m = cfg.mark[bay];
   if (m) return pgm_read_dword(&MARK_COLORS[m - 1]);
-  if (!(cfg.flags & CF_ORDER) || !cfg.rank[bay] || s.state == EMPTY) return 0;
+  if (s.state == EMPTY) return 0;
+  if (isBackup(bay)) return COL_BACKUP;
+  if (!(cfg.flags & CF_ORDER) || !cfg.rank[bay]) return 0;
   if (cfg.used & bayBit(bay)) return COL_USED;
   if (bay + 1 == nextBay) return dim(COL_NEXT, pulse(now, NEXT_PULSE_MS));
   return 0;
@@ -961,7 +979,7 @@ void drawSlot(uint8_t n, uint32_t now) {
 
   // A bar in the match order, or with a manual mark, gives its top pixel
   // to that light. Every other bar keeps all eight for charge status.
-  bool marks = ((cfg.flags & CF_ORDER) && cfg.rank[bay]) || cfg.mark[bay];
+  bool marks = ((cfg.flags & CF_ORDER) && cfg.rank[bay]) || cfg.mark[bay] || (isBackup(bay) && s.state != EMPTY);
   uint8_t h = marks ? PIX_PER_BAR - 1 : PIX_PER_BAR;
 
   switch (s.state) {
@@ -1098,6 +1116,7 @@ void winAnimation() {
 // M 7 900                 match alert on bay 7 for 900 seconds, M 0 stops
 // W                       play the win celebration
 // Q 22 6                  quiet hours 22:00 to 06:00, Q 0 0 turns them off
+// K 7 12                  batteries 7 and 12 are the cart backups, K 0 0 clears
 
 // next number in the command, or -1 at the end
 int16_t nextNum(char *&p) {
@@ -1149,7 +1168,7 @@ void handleCommand() {
   } else if (c == '?') {
     printStatus();
   } else if (c == 'G') {
-    printConfig(15);
+    printConfig(31);
   } else if (c == 'A') {
     int16_t bay = nextNum(p);
     int16_t id = nextNum(p);
@@ -1222,6 +1241,16 @@ void handleCommand() {
     qAlert = false;
     Serial.print(F("# alert,"));
     Serial.println(alertBay);
+  } else if (c == 'K') {
+    int16_t a = nextNum(p);
+    int16_t b = nextNum(p);
+    if (a >= 0 && a <= 250 && b >= -1 && b <= 250) {
+      cfg.backup[0] = (uint8_t)a;
+      cfg.backup[1] = (uint8_t)(b < 0 ? 0 : b);
+      cfgDirty = true;
+      findNext();
+    }
+    printConfig(16);
   } else if (c == 'W') {
     Serial.println(F("# win"));
     winAnimation();
@@ -1310,7 +1339,7 @@ void setup() {
 
   printHeader();
   printStatus();
-  printConfig(15);
+  printConfig(31);
   restoreCheckpoint();
 }
 

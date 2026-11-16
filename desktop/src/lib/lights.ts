@@ -19,6 +19,9 @@ export const LIGHT = {
   white: '#ffffff',
 };
 
+/** Steady white on top: a cart backup. */
+export const BACKUP_LIGHT = '#ffffff';
+
 export interface BarInput {
   state: BayState | null; // null = nothing heard from this bay yet
   pct: number;
@@ -28,6 +31,7 @@ export interface BarInput {
   identify: boolean;
   escalated?: boolean; // red for over five minutes, so it blinks
   alert?: boolean;     // match alert comet on this bar
+  backup?: boolean;    // a cart backup sits in this bay
 }
 
 export const PIXELS = 8;
@@ -38,7 +42,8 @@ export function barPixels(b: BarInput): Pixel[] {
   if (!b.state) return px;
 
   // a bar in the match order, or with a manual mark, gives its top pixel to that light
-  const marks = (b.orderOn && b.q !== '-') || b.mark > 0;
+  const backup = !!b.backup && b.state !== 'EMPTY';
+  const marks = (b.orderOn && b.q !== '-') || b.mark > 0 || backup;
   const h = marks ? PIXELS - 1 : PIXELS;
   const fill = (n: number, p: Pixel) => {
     for (let k = 0; k < n; k++) px[k] = p;
@@ -70,6 +75,8 @@ export function barPixels(b: BarInput): Pixel[] {
 
   if (b.mark > 0) {
     px[PIXELS - 1] = { color: MARK_COLORS[b.mark]?.css ?? LIGHT.white };
+  } else if (backup) {
+    px[PIXELS - 1] = { color: BACKUP_LIGHT };
   } else if (b.orderOn && b.state !== 'EMPTY') {
     if (b.q === 'U') px[PIXELS - 1] = { color: LIGHT.purple };
     else if (b.q === 'N') px[PIXELS - 1] = { color: LIGHT.blue, anim: 'pulse' };
