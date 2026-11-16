@@ -19,6 +19,9 @@ describe('match alert and win celebration', () => {
     // in List mode the alert goes to the rack's own next battery
     expect(pit.state.alertBay).toBe(pit.state.order.next);
     expect(pit.state.alertBay).toBeGreaterThan(0);
+    // and only the next match has a battery; later ones wait for the plan or the day
+    expect(planStore.bayFor(info.next!.key)).toBe(pit.state.order.next);
+    expect(planStore.bayFor(info.ours.find((m) => !m.played && m.key !== info.next!.key)!.key)).toBe(0);
 
     // it is sent once per match, not every tick
     const sent = pit.state.log.filter((l) => l.dir === 'out' && l.text.startsWith('M ')).length;

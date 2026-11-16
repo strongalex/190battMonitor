@@ -311,7 +311,7 @@ Once, from the `desktop` folder:
 npm run shortcut
 ```
 
-This puts "Pit Batteries" on the desktop and in the Start menu. It opens the app with no terminal. Opening it again while it is running brings the window forward instead of starting a second copy. After pulling new code, run `npm run build` once so the shortcut opens the new version.
+This puts "Pit Batteries" on the desktop and in the Start menu. It opens the app with no terminal. Opening it again while it is running brings the window forward instead of starting a second copy. After pulling new code, run `npm install` and then `npm run build` once, so new packages are installed and the shortcut opens the new version. If you forget `npm install`, the build stops and says so.
 
 `npm run dist` builds a standalone installer into `desktop/release` instead, which also makes a desktop shortcut and does not need Node.js on the PC it is installed on. Build it on Windows. `npm run dev` serves the page at http://localhost:5190 for Chrome or Edge.
 
@@ -328,7 +328,7 @@ To try it with nothing plugged in, press "Try the demo rack". The demo runs sixt
 | Batteries | The catalog. One entry per battery with name, year, notes, and where it is. Shows charge history, trends, resistance, the matches it ran, and warning signals for each. The season report starts here. |
 | History | Every finished charge, and every match with the battery that ran it and the charge it used. Import SD card logs, export CSV, back up and restore. |
 | Monitor | Connection, brightness, clock, the event and its data keys, the rack effects (match alert, win celebration, quiet hours), a key to the lights, and a serial log. |
-| TV mode | Button at the bottom of the sidebar. A full-screen pit display for a TV or the laptop. |
+| TV Mode | A pit display for a TV or the laptop, as its own tab. "Full screen" in its footer fills the screen with it. |
 
 **Who keeps what**
 
@@ -354,7 +354,7 @@ Keys are stored in the desktop app's own folder, encrypted with Windows' account
 
 Type the event key, the one The Blue Alliance uses, such as `2026mabos`, and press Load event. It refreshes once a minute after that, in either Match Order mode.
 
-**If the PC loses power or internet.** The app saves the event and the last data it loaded. When it starts again it picks the event straight back up from that copy, reconnects to the monitor by itself, and reopens TV mode if it was open. Alerts already sent and wins already celebrated are remembered, so nothing repeats. With no internet it keeps working from the saved data and says how old it is. While the data is stale, any match more than eight minutes past its time is taken as played, so the next match and its alert still move on. It catches up as soon as the internet is back.
+**If the PC loses power or internet.** The app saves the event and the last data it loaded. When it starts again it picks the event straight back up from that copy, reconnects to the monitor by itself, and reopens the tab it was on. Alerts already sent and wins already celebrated are remembered, so nothing repeats. With no internet it keeps working from the saved data and says how old it is. While the data is stale, any match more than eight minutes past its time is taken as played, so the next match and its alert still move on. It catches up as soon as the internet is back.
 
 The app only reconnects by itself to the USB adapter the monitor was last on, or to the only USB serial port there is. With several, press Connect and pick.
 
@@ -427,16 +427,18 @@ With an event loaded and the monitor connected, the app ties each of our played 
 
 **TV mode**
 
-A full-screen pit display, opened from the bottom of the sidebar. Esc or "Exit TV mode" closes it. It reopens by itself after a restart. The layout and type follow [PitFUSION](https://github.com/mpking828/PitFUSION), rebuilt here with the rack and battery information added.
+A pit display in its own tab. It never goes full screen by itself: press "Full screen" in its footer to fill the screen with just the display, and Esc or "Exit full screen" to leave. The app reopens on whichever tab was open, so after a restart at the event it comes back to TV Mode. The layout and type follow [PitFUSION](https://github.com/mpking828/PitFUSION), rebuilt here with the rack and battery information added.
 
 | Part | Shows |
 |---|---|
-| Header | The event, a countdown to our next match that turns urgent under five minutes, the clock, and whether the rack is live, offline, or not connected |
-| Next match | Our alliance and opponents, the field strip (on field, on deck, how many matches until us), the battery to use with its live bar, and our bumper color |
-| Schedule | The whole event, kept scrolled to the match on the field, our matches with their battery |
-| Right column | The rack, every battery with its strength and where it is, and rankings, taking turns every 20 seconds |
+| Header | The event, a countdown to our next match that turns urgent under five minutes, our rank and record, the clock, and whether the rack is live, offline, or not connected |
+| Next match | Our alliance and opponents, win chance and forecast score, the field strip (on field, on deck, how many matches until us), the battery to use with its live bar, our bumper color, and the match after it |
+| Schedule | The whole event, kept scrolled to the match on the field, our matches with their win chance and battery |
+| Right column | The rack with our next matches under it, every battery with its strength and where it is, and rankings, taking turns every 20 seconds |
 
-Footer buttons switch between two layouts, two color themes, and bigger text:
+A battery shows against a match only when it is known: the plan's choice in Match plan mode, or, in List mode, the rack's next battery for our next match.
+
+Footer buttons switch between two layouts, two color themes, normal or bigger text, and full screen. Text is sized to the tab, so it fits a laptop or a TV:
 
 - **Stream view**, the default: the livestream front and center with the schedule under it, as PitFUSION does it. The rack moves to the right column. Streams listed for the event on The Blue Alliance appear by themselves; "Add a stream" takes any YouTube or Twitch link, saved per event. YouTube plays in place. Twitch does not allow playing inside other apps, so it opens in a window of its own, as does "Pop out" for either.
 - **Rack view**: the full rack front and center instead of the stream.
@@ -483,7 +485,7 @@ The Batteries screen flags a battery when its logs show one of these. They are h
 | Sensor cable pulled | Those three bars blink magenta. They recover within 5 seconds of reconnecting. |
 | PC plugged in | No reset, as long as the RESET capacitor is fitted. Without it the monitor restarts, skips the animation, and resumes its counts. |
 | PC unplugged | Nothing changes on the rack. |
-| PC loses power | The rack carries on. When the PC starts again, the app reconnects, reloads the event from its saved copy, reopens TV mode, and does not repeat alerts or celebrations. |
+| PC loses power | The rack carries on. When the PC starts again, the app reconnects, reloads the event from its saved copy, reopens the tab it was on, and does not repeat alerts or celebrations. |
 | PC loses internet | The app keeps working from the saved event data, marks it as offline, and catches up when the internet is back. |
 
 Counts are saved to EEPROM every 5 minutes while charging and shortly after any state change. Settings are saved within a quarter second of a change. Plug the monitor into the same power strip as the chargers so they always go down together.
@@ -559,8 +561,8 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | A white light climbs one bar | The match alert: that battery is for our next match. It stops when the battery is pulled. |
 | Countdown or alert is off by minutes | No Blue Alliance key, so match times are estimates. Add the key, or adjust minutes per match. |
 | App says "No connection" | No internet. It is working from saved data; nothing to do. |
-| TV mode stream is black | No internet, or the stream has not started. Try "Pop out". |
-| Twitch stream does not play in TV mode | Expected. Twitch opens in its own window. |
+| TV Mode stream is black | No internet, or the stream has not started. Try "Pop out". |
+| Twitch stream does not play in TV Mode | Expected. Twitch opens in its own window. |
 
 ## 15. Known limits
 

@@ -16,7 +16,6 @@ contextBridge.exposeInMainWorld('pitShell', {
   // API keys stay in the main process; the page can only save, clear, or use them
   match13: bridge('match13'),
   tba: bridge('tba'),
-  setFullScreen: (on) => ipcRenderer.send('win:fullscreen', !!on),
   openStream: (url) => ipcRenderer.send('stream:open', String(url)),
   savePdf: (name) => ipcRenderer.invoke('pdf:save', name),
 });

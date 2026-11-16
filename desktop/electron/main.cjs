@@ -95,10 +95,6 @@ ipcMain.on('stream:open', (_e, url) => {
   w.loadURL(u.toString());
 });
 
-ipcMain.on('win:fullscreen', (_e, on) => {
-  if (win) win.setFullScreen(!!on);
-});
-
 // Reports and labels: print the page as it shows on paper, and save it.
 ipcMain.handle('pdf:save', async (e, name) => {
   if (!win || e.sender !== win.webContents) return null;

@@ -330,13 +330,18 @@ class PlanStore {
     if (plan.rack.map((i) => i.bay).join(',') !== now) await this.putOnRack();
   }
 
-  /** The bay holding the battery for a match: the plan's choice, or the rack's next. */
+  /**
+   * The bay holding the battery for a match: the plan's choice in plan mode.
+   * In list mode only the next match has one, the rack's next battery;
+   * later matches are not known until then.
+   */
   bayFor(matchKey: string): number {
     if (this.state.mode === 'plan') {
       const id = planFor(this.state, pit.state)?.picks.get(matchKey)?.battery;
       if (id) return pit.state.ids.indexOf(id) + 1;
     }
-    return pit.state.order.next;
+    const next = eventFor(this.state)?.next;
+    return !next || next.key === matchKey ? pit.state.order.next : 0;
   }
 
   /** The match alert and the win celebration. */

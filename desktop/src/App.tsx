@@ -11,7 +11,8 @@ import { ReportView } from './views/ReportView';
 import { planStore } from './lib/planStore';
 import { load, save } from './lib/storage';
 
-type Page = 'rack' | 'order' | 'batteries' | 'history' | 'monitor';
+type Page = 'rack' | 'order' | 'batteries' | 'history' | 'monitor' | 'tv';
+const PAGE_IDS: Page[] = ['rack', 'order', 'batteries', 'history', 'monitor', 'tv'];
 
 const PAGES: { id: Page; label: string; icon: string }[] = [
   { id: 'rack', label: 'Rack', icon: 'rack' },
@@ -19,6 +20,7 @@ const PAGES: { id: Page; label: string; icon: string }[] = [
   { id: 'batteries', label: 'Batteries', icon: 'battery' },
   { id: 'history', label: 'History', icon: 'history' },
   { id: 'monitor', label: 'Monitor', icon: 'monitor' },
+  { id: 'tv', label: 'TV Mode', icon: 'tv' },
 ];
 
 function Welcome() {
@@ -43,22 +45,17 @@ function Welcome() {
 
 export function App() {
   const state = usePit();
-  const [page, setPage] = useState<Page>('rack');
+  // the app reopens on the tab it was on, so a restart at the event lands back on TV mode
+  const [page, setPageState] = useState<Page>(() => {
+    const saved = load<Page>('pit190.page', 'rack');
+    return PAGE_IDS.includes(saved) ? saved : 'rack';
+  });
+  const setPage = (p: Page) => {
+    setPageState(p);
+    save('pit190.page', p);
+  };
   const [note, setNote] = useState<string | null>(null);
   const [report, setReport] = useState(false);
-
-  // TV mode comes back on its own after a restart
-  const [tv, setTv] = useState(() => load<boolean>('pit190.tv', false));
-  const openTv = (on: boolean) => {
-    setTv(on);
-    save('pit190.tv', on);
-    window.pitShell?.setFullScreen?.(on);
-    if (!window.pitShell && on) void document.documentElement.requestFullscreen?.().catch(() => undefined);
-    if (!window.pitShell && !on && document.fullscreenElement) void document.exitFullscreen();
-  };
-  useEffect(() => {
-    if (tv) window.pitShell?.setFullScreen?.(true);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // pick the monitor and the event back up on launch, and the monitor whenever it is plugged in
   useEffect(() => {
@@ -99,10 +96,6 @@ export function App() {
           </button>
         ))}
         <div className="sidebar-space" />
-        <button type="button" className="nav-item" onClick={() => openTv(true)}>
-          <Icon name="tv" />
-          TV mode
-        </button>
         <div className="conn">
           <div className="conn-row">
             <span className={`conn-dot${state.conn === 'on' ? (state.demo ? ' demo' : ' on') : state.conn === 'connecting' ? ' busy' : ''}`} />
@@ -118,6 +111,7 @@ export function App() {
       </nav>
 
       <main className="main">
+        {page === 'tv' ? <TvView state={state} /> : (
         <div className="view">
           {page === 'rack' && (everConnected || state.conn !== 'off' ? <RackView state={state} /> : <Welcome />)}
           {page === 'order' && <OrderView state={state} />}
@@ -125,9 +119,9 @@ export function App() {
           {page === 'history' && <HistoryView state={state} notify={setNote} />}
           {page === 'monitor' && <MonitorView state={state} />}
         </div>
+        )}
       </main>
 
-      {tv && <TvView state={state} onExit={() => openTv(false)} />}
       {report && <ReportView state={state} onClose={() => setReport(false)} />}
 
       {state.portChoices && (
