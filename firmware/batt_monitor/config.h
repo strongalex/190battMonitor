@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "2.0.0"
+#define FW_VERSION "2.1.0"
 
 // ---------- layout ----------
 const uint8_t NUM_CHARGERS = 5;
@@ -67,6 +67,7 @@ const uint32_t COL_TAPER = 0xFF3C00;  // orange, current is tapering
 const uint32_t COL_FULL  = 0x00FF00;
 const uint32_t COL_FAULT = 0xFF00FF;  // sensor not answering
 const uint32_t COL_NEXT  = 0x28A0FF;  // light blue, use this battery next
+const uint32_t COL_ALERT = 0xFFFFFF;  // match alert comet
 const uint32_t COL_USED  = 0x8000FF;  // purple, already used. Not yellow, so it
                                       // never reads as the top of a charge meter
 
@@ -97,6 +98,12 @@ const uint32_t HOLD_IDLE_MS = 30000;      // charging or full to red
 const uint16_t METER_PULSE_MS = 1000;     // top pixel of the charge meter
 const uint16_t TAPER_PULSE_MS = 2400;     // slow orange blink
 const uint16_t NEXT_PULSE_MS = 1600;      // light blue "use next" pixel
+const uint16_t ESCALATE_S = 300;          // red this long starts blinking to get noticed
+const uint16_t ESCALATE_BLINK_MS = 700;
+const uint16_t ALERT_STEP_MS = 110;       // speed of the match alert comet
+const uint16_t ALERT_MAX_S = 3600;        // longest match alert the app can ask for
+const uint32_t QUIET_IDLE_S = 10800;      // dim after 3 h with nothing charging or changing, 0 = never
+const uint8_t QUIET_DIV = 6;              // quiet brightness is the normal one divided by this
 const bool STARTUP_ANIMATION = true;
 
 const uint32_t LOG_CHARGING_MS = 30000;   // S lines for charging bays

@@ -26,6 +26,7 @@ export interface Reading {
   batt: number; // battery id in this bay, 0 = unassigned
   q: QueueMark; // place in the match order: none, waiting, next, used
   v0: number; // volts when plugged in, 0 = not measured
+  ir: number; // milliohms at the start of charging, 0 = not measured
 }
 
 export interface SessionRecord {
@@ -38,6 +39,7 @@ export interface SessionRecord {
   chargeMin: number;
   v0: number;
   restV: number;
+  ir?: number; // milliohms, 0 or missing = not measured (older firmware and saved history)
 }
 
 export interface OrderItem {
@@ -56,7 +58,9 @@ export type Message =
   | { kind: 'bays'; ids: number[] }
   | { kind: 'order'; flags: number; next: number; items: OrderItem[] }
   | { kind: 'marks'; marks: number[] }
-  | { kind: 'set'; brightness: number }
+  | { kind: 'set'; brightness: number; quietFrom: number; quietTo: number; quietNow: boolean }
+  | { kind: 'alert'; bay: number }
+  | { kind: 'win' }
   | { kind: 'timeSet'; clock: string }
   | { kind: 'timeError' }
   | { kind: 'identify'; bay: number }
@@ -87,8 +91,8 @@ export function epoch2000ToLocalIso(seconds: number): string {
 }
 
 function parseReading(f: string[]): Reading | null {
-  // 14 fields from firmware 1.x, 17 from 2.x
-  if (f.length !== 14 && f.length !== 17) return null;
+  // 14 fields from firmware 1.x, 17 from 2.0, 18 from 2.1
+  if (f.length !== 14 && f.length !== 17 && f.length !== 18) return null;
   if (!STATES.includes(f[7] as BayState)) return null;
   const r: Reading = {
     tag: f[0] as Reading['tag'],
@@ -105,11 +109,12 @@ function parseReading(f: string[]): Reading | null {
     ah: num(f[11]),
     chargeMin: int(f[12]),
     fullMin: int(f[13]),
-    batt: f.length === 17 ? int(f[14]) : 0,
-    q: f.length === 17 ? (f[15] as QueueMark) : '-',
-    v0: f.length === 17 ? num(f[16]) : 0,
+    batt: f.length >= 17 ? int(f[14]) : 0,
+    q: f.length >= 17 ? (f[15] as QueueMark) : '-',
+    v0: f.length >= 17 ? num(f[16]) : 0,
+    ir: f.length >= 18 ? int(f[17]) : 0,
   };
-  const numbers = [r.boot, r.upS, r.bay, r.charger, r.bank, r.volts, r.amps, r.pct, r.ah, r.chargeMin, r.fullMin, r.batt, r.v0];
+  const numbers = [r.boot, r.upS, r.bay, r.charger, r.bank, r.volts, r.amps, r.pct, r.ah, r.chargeMin, r.fullMin, r.batt, r.v0, r.ir];
   if (numbers.some(Number.isNaN)) return null;
   if (r.bay < 1 || r.bay > NUM_BAYS || !'-QNU'.includes(r.q) || r.q.length !== 1) return null;
   if (r.time && !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(r.time)) return null;
@@ -117,7 +122,7 @@ function parseReading(f: string[]): Reading | null {
 }
 
 function parseSession(f: string[]): SessionRecord | null {
-  if (f.length !== 10) return null;
+  if (f.length !== 10 && f.length !== 11) return null; // 11 from firmware 2.1
   const s: SessionRecord = {
     seq: int(f[1]),
     end: '',
@@ -128,9 +133,10 @@ function parseSession(f: string[]): SessionRecord | null {
     chargeMin: int(f[7]),
     v0: num(f[8]),
     restV: num(f[9]),
+    ir: f.length === 11 ? int(f[10]) : 0,
   };
   const endSeconds = int(f[2]);
-  if ([s.seq, endSeconds, s.batt, s.bay, s.ah, s.chargeMin, s.v0, s.restV].some(Number.isNaN)) return null;
+  if ([s.seq, endSeconds, s.batt, s.bay, s.ah, s.chargeMin, s.v0, s.restV, s.ir].some(Number.isNaN)) return null;
   if (s.bay < 1 || s.bay > NUM_BAYS || s.seq < 1) return null;
   s.end = epoch2000ToLocalIso(endSeconds);
   return s;
@@ -180,9 +186,16 @@ export function parseLine(raw: string): Message | null {
     }
     if (head === '# order') return parseOrder(f);
     if (head === '# set') {
-      const brightness = int(f[1] ?? '');
-      return Number.isNaN(brightness) ? null : { kind: 'set', brightness };
+      // firmware 2.0 sends only the brightness
+      const [brightness, quietFrom, quietTo, quietNow] = [1, 2, 3, 4].map((k) => int(f[k] ?? '0'));
+      if ([brightness, quietFrom, quietTo, quietNow].some(Number.isNaN)) return null;
+      return { kind: 'set', brightness, quietFrom, quietTo, quietNow: quietNow === 1 };
     }
+    if (head === '# alert') {
+      const bay = int(f[1] ?? '');
+      return Number.isNaN(bay) ? null : { kind: 'alert', bay };
+    }
+    if (head === '# win') return { kind: 'win' };
     if (head === '# time set') return f[1] ? { kind: 'timeSet', clock: f[1] } : null;
     if (head === '# time error') return { kind: 'timeError' };
     if (head === '# identify') {
@@ -231,6 +244,9 @@ export const cmd = {
   identify: (bay: number) => `I ${bay}`,
   sessionsAfter: (seq: number) => `H ${seq}`,
   animation: () => 'Z',
+  alert: (bay: number, seconds: number) => `M ${bay} ${Math.round(seconds)}`,
+  win: () => 'W',
+  quiet: (from: number, to: number) => `Q ${from} ${to}`,
 };
 
 /** Colors the firmware knows for manual marks. Index 0 is "off". */

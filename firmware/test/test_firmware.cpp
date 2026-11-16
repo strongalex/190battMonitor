@@ -120,7 +120,7 @@ static int countLines(const std::vector<std::string> &lines, const std::string &
 static std::vector<std::string> dataLine(const std::vector<std::string> &lines, char tag, int bay) {
   for (size_t k = lines.size(); k-- > 0;) {
     std::vector<std::string> f = split(lines[k]);
-    if (f.size() == 17 && f[0].size() == 1 && f[0][0] == tag && f[4] == std::to_string(bay)) return f;
+    if (f.size() == 18 && f[0].size() == 1 && f[0][0] == tag && f[4] == std::to_string(bay)) return f;
   }
   return {};
 }
@@ -134,7 +134,7 @@ static std::string field(const std::vector<std::string> &lines, char tag, int ba
 static bool sawState(const std::vector<std::string> &lines, int bay, const std::string &state) {
   for (const std::string &l : lines) {
     std::vector<std::string> f = split(l);
-    if (f.size() == 17 && f[0] == "E" && f[4] == std::to_string(bay) && f[7] == state) return true;
+    if (f.size() == 18 && f[0] == "E" && f[4] == std::to_string(bay) && f[7] == state) return true;
   }
   return false;
 }
@@ -181,11 +181,11 @@ static void testEmptyRack() {
   freshRack();
   std::vector<std::string> lines = takeLines();
   CHECK(lastLine(lines, "tag,time,boot").size() > 0);
-  CHECK(lastLine(lines, "# fw").find("# fw,2.0.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(lines, "# fw").find("# fw,2.1.0,boot,1,clock,2026-11-15T09:00:0") == 0);
   CHECK(lastLine(lines, "# fw").find(",sess,0") != std::string::npos);
   CHECK_EQ(lastLine(lines, "# bays"), "# bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0");
   CHECK_EQ(lastLine(lines, "# order"), "# order,0,0");
-  CHECK_EQ(lastLine(lines, "# set"), "# set,60");
+  CHECK_EQ(lastLine(lines, "# set"), "# set,60,0,0,0");
   run(1);
   for (int bay = 1; bay <= 15; bay++) CHECK_EQ(bar(bay), "W.......");
   CHECK(sim.brightness == BRIGHTNESS_DEFAULT);
@@ -233,8 +233,8 @@ static void testChargeCycle() {
   CHECK(sawState(lines, 4, "TAPER"));
   CHECK(barShows(4, "OOOOOOOO"));
   std::vector<std::string> s = dataLine(lines, 'S', 4);
-  CHECK(s.size() == 17);
-  if (s.size() == 17) {
+  CHECK(s.size() == 18);
+  if (s.size() == 18) {
     CHECK_EQ(s[1].substr(0, 13), "2026-11-15T09");
     CHECK_EQ(s[5], "2");       // charger 2
     CHECK_EQ(s[6], "1");       // bank 1
@@ -253,16 +253,16 @@ static void testChargeCycle() {
   run(4);
   lines = takeLines();
   std::vector<std::string> e = dataLine(lines, 'E', 4);
-  CHECK(e.size() == 17 && e[7] == "EMPTY");
-  if (e.size() == 17) {
+  CHECK(e.size() == 18 && e[7] == "EMPTY");
+  if (e.size() == 18) {
     double ah = atof(e[11].c_str());
     CHECK(ah > 2.85 && ah < 3.05);
     int chargeMin = atoi(e[12].c_str());
     CHECK(chargeMin >= 55 && chargeMin <= 65);
   }
   std::vector<std::string> x = split(lastLine(lines, "X,"));
-  CHECK(x.size() == 10);
-  if (x.size() == 10) {
+  CHECK(x.size() == 11);
+  if (x.size() == 11) {
     CHECK_EQ(x[1], "1");
     CHECK(strtoul(x[2].c_str(), nullptr, 10) == sim.rtcNow() - 2 || strtoul(x[2].c_str(), nullptr, 10) == sim.rtcNow() - 1 ||
           strtoul(x[2].c_str(), nullptr, 10) == sim.rtcNow() - 3);
@@ -277,7 +277,7 @@ static void testChargeCycle() {
   sim.plug(4, 12.5, 1.5);
   run(10);
   e = dataLine(takeLines(), 'E', 4);
-  CHECK(e.size() == 17 && atof(e[11].c_str()) < 0.05 && e[16] == "12.50");
+  CHECK(e.size() == 18 && atof(e[11].c_str()) < 0.05 && e[16] == "12.50");
 }
 
 static void testNotCharging() {
@@ -359,7 +359,7 @@ static void testCommands() {
   takeLines();
 
   send("?");
-  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.0.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.1.0,boot,1,clock,2026-11-15T09:00:0") == 0);
 
   send("T 2027-03-01 08:15:30");
   CHECK_EQ(lastLine(takeLines(), "# time"), "# time set,2027-03-01T08:15:30");
@@ -378,10 +378,10 @@ static void testCommands() {
   CHECK_EQ(lastLine(takeLines(), "# bays"), "# bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,250");
 
   send("B 120");
-  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,120");
+  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,120,0,0,0");
   CHECK(sim.brightness == 120);
   send("B 0");
-  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,5");
+  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,5,0,0,0");
 
   send("C 4 6");
   CHECK_EQ(lastLine(takeLines(), "# marks"), "# marks,0,0,0,6,0,0,0,0,0,0,0,0,0,0,0");
@@ -427,6 +427,165 @@ static void testCommands() {
   takeLines();
   send("G");
   CHECK_EQ(lastLine(takeLines(), "# bays"), "# bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,250");
+}
+
+static void testEscalatingRed() {
+  freshRack();
+  run(1);
+  sim.bay[1].charger = false;
+  sim.plug(2, 12.1, 2.0);
+  run(10);
+  CHECK_EQ(bar(2), "RRRRRRRR");
+  // solid for the first five minutes
+  bool dark = false;
+  for (int k = 0; k < 40; k++) {
+    run(0.05);
+    dark = dark || bar(2) == "........";
+  }
+  CHECK(!dark);
+  run(290);
+  CHECK(barShows(2, "........", 2.0));  // then it blinks
+  CHECK(barShows(2, "RRRRRRRR", 2.0));
+  // fixed: back to normal charging
+  sim.bay[1].charger = true;
+  sim.bay[1].since = 0;
+  run(8);
+  CHECK(bar(2)[0] == 'Y');
+}
+
+static void testMatchAlert() {
+  freshRack();
+  sim.plug(4, 12.9, 0);
+  run(15);
+  takeLines();
+  send("M 4 600");
+  CHECK_EQ(lastLine(takeLines(), "# alert"), "# alert,4");
+  // a white comet climbs over the green
+  bool sawWhite = false, sawGreenTop = false;
+  for (int k = 0; k < 40; k++) {
+    run(0.03);
+    std::string b = bar(4);
+    sawWhite = sawWhite || b.find('W') != std::string::npos;
+    sawGreenTop = sawGreenTop || b == "GGGGGGGG";
+  }
+  CHECK(sawWhite && sawGreenTop);
+  CHECK_EQ(bar(5), "W.......");  // only that bay
+
+  // grabbing the battery ends it
+  sim.pull(4);
+  run(3);
+  CHECK_EQ(lastLine(takeLines(), "# alert"), "# alert,0");
+  CHECK_EQ(bar(4), "W.......");
+
+  // it also runs out on its own, and M 0 stops it
+  sim.plug(4, 12.9, 0);
+  run(15);
+  send("M 4 2");
+  run(3);
+  CHECK_EQ(lastLine(takeLines(), "# alert"), "# alert,0");
+  send("M 4 999");
+  send("M 0");
+  CHECK_EQ(lastLine(takeLines(), "# alert"), "# alert,0");
+  CHECK_EQ(bar(4), "GGGGGGGG");
+  send("M 99 5");  // no such bay
+  CHECK_EQ(lastLine(takeLines(), "# alert"), "# alert,0");
+}
+
+static void testWinCelebration() {
+  freshRack();
+  sim.plug(1, 12.9, 0);
+  run(15);
+  takeLines();
+  unsigned before = sim.shows;
+  send("W");
+  CHECK_EQ(lastLine(takeLines(), "# win"), "# win");
+  CHECK(sim.shows - before >= 120);
+  run(0.5);
+  CHECK_EQ(bar(1), "GGGGGGGG");  // the rack picks up where it was
+}
+
+static void testQuietHours() {
+  freshRack();
+  sim.plug(1, 12.9, 0);
+  run(15);
+  send("T 2026-11-15 21:59:50");
+  send("Q 22 6");
+  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,60,22,6,0");
+  CHECK(sim.brightness == 60);
+  run(12);
+  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,60,22,6,1");  // the app hears it go quiet
+  CHECK(sim.brightness == 10);
+  CHECK_EQ(bar(1), "GGGGGGGG");  // dimmer, but still showing
+
+  // identify and alerts wake it while they run
+  send("I 1");
+  CHECK(sim.brightness == 60);
+  send("I 0");
+  run(1);
+  CHECK(sim.brightness == 10);
+
+  // morning
+  send("T 2026-11-16 05:59:55");
+  run(10);
+  CHECK(sim.brightness == 60);
+  send("Q 0 0");
+  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,60,0,0,0");
+  send("Q 25 3");  // no such hour
+  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,60,0,0,0");
+
+  // the settings survive a power cut
+  send("Q 23 5");
+  powerCut(5);
+  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,60,23,5,0");
+}
+
+static void testQuietWhenIdle() {
+  freshRack();
+  sim.plug(1, 12.9, 0);
+  sim.plug(2, 12.2, 1.5);
+  run(15);
+  // charging keeps it awake
+  run(2.5 * 3600);
+  CHECK(sim.brightness == 60);
+  // three hours after the last change with nothing charging, it dims
+  run(3.2 * 3600);
+  CHECK(sim.brightness == 10);
+  // the app polling does not wake it, a battery being pulled does
+  send("L");
+  send("?");
+  CHECK(sim.brightness == 10);
+  sim.pull(1);
+  run(4);
+  CHECK(sim.brightness == 60);
+}
+
+static void testResistance() {
+  freshRack();
+  sim.bay[3].ir = 0.020;
+  sim.bay[6].ir = 0.035;
+  sim.plug(4, 12.2, 3.0);
+  sim.plug(7, 12.2, 3.0);
+  sim.plug(9, 12.9, 0);  // already full, nothing to measure
+  send("L");
+  run(10);
+  std::vector<std::string> lines = takeLines();
+  int ir4 = atoi(field(lines, 'L', 4, 17).c_str());
+  int ir7 = atoi(field(lines, 'L', 7, 17).c_str());
+  CHECK(ir4 >= 19 && ir4 <= 21);
+  CHECK(ir7 >= 34 && ir7 <= 36);
+  CHECK_EQ(field(lines, 'L', 9, 17), "0");
+
+  // it survives a short outage and lands in the session record
+  run(10 * 60);
+  powerCut(30);
+  send("L");
+  run(5);
+  CHECK(atoi(field(takeLines(), 'L', 4, 17).c_str()) == ir4);
+  run(70 * 60);
+  sim.pull(4);
+  run(4);
+  std::vector<std::string> x = split(lastLine(takeLines(), "X,"));
+  CHECK(x.size() == 11 && atoi(x[10].c_str()) == ir4);
 }
 
 static void testSerialHoldsFrames() {
@@ -625,7 +784,7 @@ static void testSettingsSurviveReboot() {
   CHECK_EQ(lastLine(lines, "# bays"), "# bays,11,12,0,0,0,0,0,0,0,0,0,0,0,0,0");
   CHECK_EQ(lastLine(lines, "# order").substr(0, 10), "# order,1,");
   CHECK_EQ(lastLine(lines, "# marks"), "# marks,0,0,0,0,0,0,0,0,8,0,0,0,0,0,0");
-  CHECK_EQ(lastLine(lines, "# set"), "# set,200");
+  CHECK_EQ(lastLine(lines, "# set"), "# set,200,0,0,0");
   CHECK(sim.brightness == 200);
   run(15);
   send("G");
@@ -649,8 +808,8 @@ static void testPowerLossKeepsCounts() {
   std::vector<std::string> lines = takeLines();
   CHECK(lastLine(lines, "# resumed").find("# resumed counts after outage of s,") == 0);
   std::vector<std::string> e = dataLine(lines, 'E', 8);
-  CHECK(e.size() == 17);
-  if (e.size() == 17) {
+  CHECK(e.size() == 18);
+  if (e.size() == 18) {
     double ah = atof(e[11].c_str());
     CHECK(ah > 0.55 && ah < 1.05);  // 12 min at 5 A is 1.0 Ah, the last save is under 5 min old
     CHECK(atoi(e[12].c_str()) >= 7);
@@ -664,7 +823,7 @@ static void testPowerLossKeepsCounts() {
   lines = takeLines();
   CHECK(lastLine(lines, "# resumed").empty());
   e = dataLine(lines, 'E', 8);
-  CHECK(e.size() == 17 && atof(e[11].c_str()) < 0.05);
+  CHECK(e.size() == 18 && atof(e[11].c_str()) < 0.05);
 
   // a bay that emptied during a short outage does not inherit anything
   run(6 * 60);
@@ -673,7 +832,7 @@ static void testPowerLossKeepsCounts() {
   sim.plug(8, 12.4, 1.0);
   run(8);
   e = dataLine(takeLines(), 'E', 8);
-  CHECK(e.size() == 17 && atof(e[11].c_str()) < 0.05);
+  CHECK(e.size() == 18 && atof(e[11].c_str()) < 0.05);
 }
 
 static void testFullTimerSurvivesBlip() {
@@ -684,8 +843,8 @@ static void testFullTimerSurvivesBlip() {
   powerCut(20);
   run(15);
   std::vector<std::string> e = dataLine(takeLines(), 'E', 3);
-  CHECK(e.size() == 17 && e[7] == "FULL");
-  if (e.size() == 17) CHECK(atoi(e[13].c_str()) >= 39);  // minutes at full carried over
+  CHECK(e.size() == 18 && e[7] == "FULL");
+  if (e.size() == 18) CHECK(atoi(e[13].c_str()) >= 39);  // minutes at full carried over
   // and the amp-hour count of a battery that finished long ago is kept too
   freshRack();
   sim.plug(3, 12.2, 2.0);
@@ -694,7 +853,7 @@ static void testFullTimerSurvivesBlip() {
   powerCut(20);
   run(15);
   e = dataLine(takeLines(), 'E', 3);
-  CHECK(e.size() == 17 && atof(e[11].c_str()) > 1.8 && atoi(e[12].c_str()) > 40);
+  CHECK(e.size() == 18 && atof(e[11].c_str()) > 1.8 && atoi(e[12].c_str()) > 40);
 }
 
 static void testNoClock() {
@@ -707,8 +866,8 @@ static void testNoClock() {
   run(13 * 60);
   lines = takeLines();
   std::vector<std::string> s = dataLine(lines, 'S', 1);
-  CHECK(s.size() == 17);
-  if (s.size() == 17) {
+  CHECK(s.size() == 18);
+  if (s.size() == 18) {
     CHECK_EQ(s[1], "");  // blank timestamp
     CHECK(atof(s[11].c_str()) > 0.9);
   }
@@ -716,7 +875,7 @@ static void testNoClock() {
   CHECK_EQ(lastLine(takeLines(), "# time"), "# time set,2026-11-15T10:00:00");
   run(31);
   s = dataLine(takeLines(), 'S', 1);
-  CHECK(s.size() == 17 && s[1].find("2026-11-15T10:00") == 0);
+  CHECK(s.size() == 18 && s[1].find("2026-11-15T10:00") == 0);
 }
 
 static void testSessions() {
@@ -818,7 +977,7 @@ static void testTornConfigWrite() {
   };
   std::string oldWant = read();
   tornWrites("config", [] { send("O 5,4,3,1u"); }, read, {oldWant},
-             "# bays,0,0,7,0,0,0,0,0,0,0,0,0,0,0,0 # order,0,0,5,4,3,1u # set,99");
+             "# bays,0,0,7,0,0,0,0,0,0,0,0,0,0,0,0 # order,0,0,5,4,3,1u # set,99,0,0,0");
 }
 
 static void testTornSessionWrite() {
@@ -838,7 +997,7 @@ static void testTornSessionWrite() {
     for (const std::string &l : lines) {
       if (l[0] != 'X') continue;
       std::vector<std::string> f = split(l);
-      if (f.size() != 10 || f[4] != "6" || f[5] != "1") return std::string("corrupt record: ") + l;
+      if (f.size() != 11 || f[4] != "6" || f[5] != "1") return std::string("corrupt record: ") + l;
     }
     return std::to_string(countLines(lines, "X,")) + " records, " + lastLine(lines, "# sessions");
   };
@@ -860,7 +1019,7 @@ static void testTornCheckpointWrite() {
     run(8);
     std::vector<std::string> lines = takeLines();
     std::vector<std::string> e = dataLine(lines, 'E', 8);
-    if (e.size() != 17 || lastLine(lines, "# resumed").empty()) return std::string("not resumed");
+    if (e.size() != 18 || lastLine(lines, "# resumed").empty()) return std::string("not resumed");
     double ah = atof(e[11].c_str());
     // 6 min is 0.5 Ah and 11 min is 0.9 Ah, anything else is a mangled save
     return std::string(ah > 0.35 && ah < 0.55 ? "older save" : ah > 0.75 && ah < 0.95 ? "newer save" : "bad count " + e[11]);
@@ -945,6 +1104,12 @@ int main(int argc, char **argv) {
     {"match order", testMatchOrder},
     {"used grace period", testUsedGrace},
     {"skip to a full battery", testSkipToFull},
+    {"escalating red", testEscalatingRed},
+    {"match alert", testMatchAlert},
+    {"win celebration", testWinCelebration},
+    {"quiet hours", testQuietHours},
+    {"quiet when idle", testQuietWhenIdle},
+    {"resistance at charge start", testResistance},
     {"settings survive reboot", testSettingsSurviveReboot},
     {"power loss keeps counts", testPowerLossKeepsCounts},
     {"full timer survives a blip", testFullTimerSurvivesBlip},

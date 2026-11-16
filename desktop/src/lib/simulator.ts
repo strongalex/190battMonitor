@@ -8,6 +8,9 @@ interface SimBay {
   // the battery and charger
   present: boolean;
   charger: boolean;   // false = this charger bank is not charging
+  irOhm: number;      // the battery's resistance, plus leads
+  onFor: number;      // seconds the charger has pushed current
+  irMilli: number;    // what the firmware measured
   rest: number;
   need: number;
   since: number;
@@ -61,6 +64,10 @@ export class SimRack implements Transport {
   used = new Array<boolean>(NUM_BAYS).fill(false);
   flags = 0;
   brightness = 60;
+  quietFrom = 0;
+  quietTo = 0;
+  alertBay = 0;
+  private alertLeft = 0;          // real seconds
   clockSet = true;
   sessions: string[] = [];
   sessSeq = 0;
@@ -78,7 +85,7 @@ export class SimRack implements Transport {
   constructor() {
     for (let b = 0; b < NUM_BAYS; b++) {
       this.bays.push({
-        present: false, charger: true, rest: 12.3, need: 0, since: 0, done: false, v: 0, i: 0,
+        present: false, charger: true, irOhm: 0.02, onFor: 0, irMilli: 0, rest: 12.3, need: 0, since: 0, done: false, v: 0, i: 0,
         state: 'EMPTY', pending: 'EMPTY', pendingFor: 0, pct: 0, ah: 0, chargeSec: 0, fullAt: 0, fulled: false, v0: 0, restV: 0, left: false, outS: 0,
       });
     }
@@ -87,7 +94,7 @@ export class SimRack implements Transport {
   // ---------- Transport ----------
   async open(onLine: (line: string) => void): Promise<void> {
     this.onLine = onLine;
-    this.emit('tag,time,boot,up_s,bay,charger,bank,state,volts,amps,pct,ah,charge_min,full_min,batt,q,v0');
+    this.emit('tag,time,boot,up_s,bay,charger,bank,state,volts,amps,pct,ah,charge_min,full_min,batt,q,v0,ir_mohm');
     this.printStatus();
     this.timer = setInterval(() => this.tick(0.25), 250);
   }
@@ -134,6 +141,13 @@ export class SimRack implements Transport {
     const total = realSeconds * this.speed;
     const steps = Math.max(1, Math.round(total / 0.5));
     for (let k = 0; k < steps; k++) this.step(total / steps);
+    if (this.alertBay) {
+      this.alertLeft -= realSeconds;
+      if (this.alertLeft <= 0) {
+        this.alertBay = 0;
+        this.emit('# alert,0');
+      }
+    }
     if (this.liveLeft > 0) {
       this.liveLeft -= realSeconds;
       this.liveDue -= realSeconds;
@@ -182,13 +196,16 @@ export class SimRack implements Transport {
       on = false;
     }
     if (!on) {
+      s.onFor = 0;
       s.i = s.done ? 0.02 : 0;
       s.v = s.done ? 13.2 : s.rest;
       return;
     }
+    s.onFor += dt;
     if (s.need > 1) {
       s.i = 5;
       s.v = Math.max(s.rest + 0.4, 14.4 - (s.need - 1) * 0.5);
+      if (s.onFor < 1) s.v = s.rest + s.i * s.irOhm; // the first instant: only the resistance step
     } else {
       s.i = 5 * s.need;
       s.v = 14.4;
@@ -206,6 +223,7 @@ export class SimRack implements Transport {
     }
     s.pendingFor += dt;
     if (s.state === 'EMPTY' && target !== 'EMPTY' && s.i < 0.3) s.v0 = Math.max(s.v0, s.v);
+    if (!s.irMilli && s.v0 && s.chargeSec === 0 && s.i >= 4) s.irMilli = Math.max(1, Math.round(((s.v - s.v0) / s.i) * 1000));
 
     const hold = target === 'IDLE' && s.state === 'EMPTY' ? 4 : HOLD[target] ?? 2;
     if (s.pending !== s.state && s.pendingFor >= hold) this.setState(b, target as BayState);
@@ -236,7 +254,11 @@ export class SimRack implements Transport {
       }
       this.printReading('E', b);
       this.endSession(b);
-      Object.assign(s, { ah: 0, chargeSec: 0, fullAt: 0, pct: 0, v0: 0, restV: 0, fulled: false });
+      Object.assign(s, { ah: 0, chargeSec: 0, fullAt: 0, pct: 0, v0: 0, restV: 0, irMilli: 0, fulled: false });
+      if (this.alertBay === b + 1) {
+        this.alertBay = 0;
+        this.emit('# alert,0');
+      }
       return;
     }
     if (st === 'CHARGING') s.fullAt = 0;
@@ -260,7 +282,7 @@ export class SimRack implements Transport {
     const s = this.bays[b];
     if (!s.fulled && s.chargeSec < 60) return;
     const line = ['X', ++this.sessSeq, this.clockSet ? epoch2000Local(this.nowMs) : 0, this.batt[b], b + 1, s.fulled ? 1 : 0,
-      s.ah.toFixed(3), Math.floor(s.chargeSec / 60), s.v0.toFixed(2), s.restV.toFixed(2)].join(',');
+      s.ah.toFixed(3), Math.floor(s.chargeSec / 60), s.v0.toFixed(2), s.restV.toFixed(2), s.irMilli].join(',');
     this.sessions.push(line);
     if (this.sessions.length > 20) this.sessions.shift();
     this.emit(line);
@@ -286,6 +308,16 @@ export class SimRack implements Transport {
     this.emit(`# fw,2.0.0-demo,boot,${this.boot},clock,${this.clockSet ? localIso(this.nowMs) : 'NOT SET'},sess,${this.sessSeq}`);
   }
 
+  private quietNow(): boolean {
+    if (this.quietFrom === this.quietTo) return false;
+    const h = new Date(this.nowMs).getHours();
+    return this.quietFrom < this.quietTo ? h >= this.quietFrom && h < this.quietTo : h >= this.quietFrom || h < this.quietTo;
+  }
+
+  private printSet() {
+    this.emit(`# set,${this.brightness},${this.quietFrom},${this.quietTo},${this.quietNow() ? 1 : 0}`);
+  }
+
   private printOrder() {
     const parts: string[] = [];
     for (let r = 1; r <= NUM_BAYS; r++) {
@@ -301,7 +333,7 @@ export class SimRack implements Transport {
     const fullMin = s.state === 'FULL' ? Math.floor((this.nowMs / 1000 - s.fullAt) / 60) : 0;
     const q = !this.rank[b] ? '-' : this.used[b] ? 'U' : b + 1 === this.nextBay ? 'N' : 'Q';
     this.emit([tag, this.clockSet ? localIso(this.nowMs) : '', this.boot, Math.floor(this.upS), b + 1, Math.floor(b / 3) + 1, (b % 3) + 1,
-      state, s.v.toFixed(2), s.i.toFixed(2), s.pct, s.ah.toFixed(3), Math.floor(s.chargeSec / 60), fullMin, this.batt[b], q, s.v0.toFixed(2)].join(','));
+      state, s.v.toFixed(2), s.i.toFixed(2), s.pct, s.ah.toFixed(3), Math.floor(s.chargeSec / 60), fullMin, this.batt[b], q, s.v0.toFixed(2), s.irMilli].join(','));
   }
 
   // ---------- commands ----------
@@ -329,7 +361,7 @@ export class SimRack implements Transport {
       this.emit('# bays,' + this.batt.join(','));
       this.printOrder();
       this.emit('# marks,' + this.mark.join(','));
-      this.emit(`# set,${this.brightness}`);
+      this.printSet();
     } else if (c === 'A') {
       const [bay, id] = nums;
       if (nums.length === 2 && bay >= 1 && bay <= NUM_BAYS && id <= 255) {
@@ -361,7 +393,23 @@ export class SimRack implements Transport {
       this.emit('# marks,' + this.mark.join(','));
     } else if (c === 'B') {
       if (nums.length) this.brightness = Math.min(255, Math.max(5, nums[0]));
-      this.emit(`# set,${this.brightness}`);
+      this.printSet();
+    } else if (c === 'Q') {
+      const [from, to] = nums;
+      if (nums.length === 2 && from <= 23 && to <= 23) {
+        this.quietFrom = from;
+        this.quietTo = to;
+      }
+      this.printSet();
+    } else if (c === 'M') {
+      const [bay, secs] = nums;
+      if (nums.length >= 1 && bay <= NUM_BAYS) {
+        this.alertBay = bay;
+        this.alertLeft = Math.min(secs || 900, 3600);
+      }
+      this.emit(`# alert,${this.alertBay}`);
+    } else if (c === 'W') {
+      this.emit('# win');
     } else if (c === 'H') {
       const from = nums[0] ?? 0;
       for (const s of this.sessions) if (parseInt(s.split(',')[1], 10) > from) this.emit(s);

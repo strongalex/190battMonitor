@@ -16,6 +16,8 @@ struct SimBay {
   double need = 0;          // amp-hours the battery still wants
   double startDelay = 3.0;  // seconds from plug-in to charge start
   double since = 0;
+  double onFor = 0;         // seconds the charger has been pushing current
+  double ir = 0.020;        // ohms, battery plus leads
   bool done = false;
   double v = 0, i = 0;      // what the sensor reports
 };

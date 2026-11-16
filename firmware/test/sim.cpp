@@ -81,14 +81,19 @@ static void stepBay(SimBay &s, double dt) {
     on = false;
   }
   if (!on) {
+    s.onFor = 0;
     s.i = s.done ? 0.02 : 0.0;
     s.v = s.done ? 13.2 : s.rest;
     return;
   }
+  s.onFor += dt;
   if (s.need > 1.0) {
     s.i = 5.0;
     double v = 14.4 - (s.need - 1.0) * 0.5;
     s.v = v < s.rest + 0.4 ? s.rest + 0.4 : v;
+    // the first instant: only the resistance step, before the battery's
+    // own voltage starts to climb
+    if (s.onFor < 1.0) s.v = s.rest + s.i * s.ir;
   } else {
     s.i = 5.0 * s.need;
     s.v = 14.4;
