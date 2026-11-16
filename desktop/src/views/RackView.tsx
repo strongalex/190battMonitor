@@ -196,7 +196,7 @@ export function RackView({ state }: { state: PitState }) {
                 <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>Use next</div>
                 <div className="big">{batteryLabel(state, next)} · bay {next}</div>
               </div>
-              {nextView && nextView.state !== 'FULL' && <span className="chip used">Not full yet · {nextView.pct}%</span>}
+              {nextView && nextView.state !== 'FULL' && <span className="chip warn">Not full yet · {nextView.pct}%</span>}
             </>
           ) : (
             <div>

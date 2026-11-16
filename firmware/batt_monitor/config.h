@@ -67,7 +67,8 @@ const uint32_t COL_TAPER = 0xFF3C00;  // orange, current is tapering
 const uint32_t COL_FULL  = 0x00FF00;
 const uint32_t COL_FAULT = 0xFF00FF;  // sensor not answering
 const uint32_t COL_NEXT  = 0x28A0FF;  // light blue, use this battery next
-const uint32_t COL_USED  = 0xFF9600;  // yellow, already used
+const uint32_t COL_USED  = 0x8000FF;  // purple, already used. Not yellow, so it
+                                      // never reads as the top of a charge meter
 
 // Colors for manual marks. The app sends the index, 1 based.
 const uint32_t MARK_COLORS[] PROGMEM = {
@@ -103,6 +104,8 @@ const uint32_t LOG_PRESENT_MS = 300000;   // S lines for every occupied bay
 const uint32_t LIVE_MS = 2000;            // L lines while a PC is listening
 const uint32_t LIVE_TIMEOUT_MS = 60000;
 const uint32_t IDENTIFY_MS = 15000;
+const uint8_t USED_GRACE_S = 60;          // a battery in the match order counts as used
+                                          // once it has been out of its bay this long
 const uint32_t REST_AFTER_FULL_S = 3600;  // rest voltage is taken this long after full
 
 const uint32_t CHECKPOINT_MS = 300000;    // EEPROM save while charging

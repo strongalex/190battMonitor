@@ -25,9 +25,12 @@ const uint8_t F_SEEDED = 2;   // filter has a first reading
 const uint8_t F_CLEAR = 4;    // zero the counters after the removal line prints
 const uint8_t F_FULLED = 8;   // reached full at least once this session
 const uint8_t F_HELD = 16;    // counters came from a checkpoint, keep the start voltage
+const uint8_t F_LEFT = 32;    // a battery was just pulled, waiting out the used grace period
 
 const uint8_t CF_ORDER = 1;    // match order lights are on
 const uint8_t CF_RECYCLE = 2;  // a used battery rejoins the order once it is full again
+const uint8_t CF_SKIP = 4;     // the next light skips batteries that are not full yet
+const uint8_t CF_ALL = CF_ORDER | CF_RECYCLE | CF_SKIP;
 
 // Indexed by sensor: charger * 3 + bank
 struct Slot {
@@ -43,6 +46,7 @@ struct Slot {
   uint8_t flags;
   uint8_t v0;        // voltage when plugged in, packed
   uint8_t rest;      // voltage after resting at full, packed
+  uint8_t outS;      // seconds since the battery was pulled, while F_LEFT is set
 };
 
 // Everything the pit PC app can change. Indexed by bay - 1. Saved to EEPROM.
@@ -313,22 +317,51 @@ uint16_t bayBit(uint8_t bay) { return (uint16_t)1 << bay; }
 
 // ---------- match order ----------
 // The first battery in the order that is in its bay and not yet used.
+// With CF_SKIP, the first one of those that is full, if any is.
 void findNext() {
-  uint8_t best = 255;
-  nextBay = 0;
+  uint8_t best = 255, bestFull = 255;
+  uint8_t first = 0, firstFull = 0;
   for (uint8_t n = 0; n < NUM_SLOTS; n++) {
     uint8_t bay = SENSOR_BAY[n] - 1;
     uint8_t r = cfg.rank[bay];
-    if (r && r < best && !(cfg.used & bayBit(bay)) && slots[n].state != EMPTY) {
+    uint8_t st = slots[n].state;
+    if (!r || (cfg.used & bayBit(bay)) || st == EMPTY || st == FAULT) continue;
+    if (r < best) {
       best = r;
-      nextBay = bay + 1;
+      first = bay + 1;
+    }
+    if (st == FULL && r < bestFull) {
+      bestFull = r;
+      firstFull = bay + 1;
     }
   }
+  uint8_t pick = (cfg.flags & CF_SKIP) && firstFull ? firstFull : first;
+  if (pick != nextBay) qOrder = true;  // the log and the app hear when the light moves
+  nextBay = pick;
 }
 
 void orderChanged() {
   cfgDirty = true;
   qOrder = true;
+}
+
+void markUsed(uint8_t bay) {
+  if (!(cfg.flags & CF_ORDER) || !cfg.rank[bay] || (cfg.used & bayBit(bay))) return;
+  cfg.used |= bayBit(bay);
+  orderChanged();
+}
+
+// A pulled battery counts as used once it has stayed out for the grace
+// period, so reseating one does not use it up.
+void serviceGrace(uint32_t dt) {
+  for (uint8_t n = 0; n < NUM_SLOTS; n++) {
+    Slot &s = slots[n];
+    if (!(s.flags & F_LEFT)) continue;
+    s.outS = (uint8_t)min((uint32_t)s.outS + dt, 255UL);
+    if (s.outS < USED_GRACE_S) continue;
+    s.flags &= ~F_LEFT;
+    markUsed(SENSOR_BAY[n] - 1);
+  }
 }
 
 // move a bay to the back of the order and mark it unused
@@ -381,16 +414,18 @@ void setState(uint8_t n, uint8_t st) {
   if (s.state == st) return;
   // battery came back before the removal line printed
   if (s.flags & F_CLEAR) clearCounters(s);
+  uint8_t was = s.state;
   s.state = st;
 
   uint8_t bay = SENSOR_BAY[n] - 1;
   bool wasUsed = cfg.used & bayBit(bay);
+  s.flags &= ~F_LEFT;  // back before the grace period ran out
   if (st == EMPTY) {
     s.flags |= F_CLEAR;
-    // pulling a battery that is in the match order uses it
-    if ((cfg.flags & CF_ORDER) && cfg.rank[bay] && !wasUsed) {
-      cfg.used |= bayBit(bay);
-      orderChanged();
+    // a battery really left, not a sensor coming back with nothing in the bay
+    if (was == CHARGING || was == FULL || was == IDLE) {
+      s.flags |= F_LEFT;
+      s.outS = 0;
     }
   } else if (st == CHARGING) {
     s.fullAt = 0;
@@ -498,7 +533,10 @@ void tick(bool retry) {
   if (rtcOk || retry) rtcOk = rtcRead();
   uint32_t t = rtcOk ? clockEpoch(clk) : millis() / 1000;
   uint32_t dt = t - epoch;
-  if (dt >= 1 && dt <= 10) integrate(dt);
+  if (dt >= 1 && dt <= 10) {
+    integrate(dt);
+    serviceGrace(dt);
+  }
   epoch = t;
   if (rtcOk && epoch - lastBeat >= BEAT_S) {
     lastBeat = epoch;
@@ -862,10 +900,10 @@ void drawSlot(uint8_t n, uint32_t now) {
     return;
   }
 
-  // With marks in play the top pixel is the mark and the one under it
-  // stays dark, so a yellow mark never reads as part of the meter.
-  bool marks = (cfg.flags & CF_ORDER) || cfg.mark[bay];
-  uint8_t h = marks ? PIX_PER_BAR - 2 : PIX_PER_BAR;
+  // A bar in the match order, or with a manual mark, gives its top pixel
+  // to that light. Every other bar keeps all eight for charge status.
+  bool marks = ((cfg.flags & CF_ORDER) && cfg.rank[bay]) || cfg.mark[bay];
+  uint8_t h = marks ? PIX_PER_BAR - 1 : PIX_PER_BAR;
 
   switch (s.state) {
     case EMPTY:
@@ -936,7 +974,8 @@ void startupAnimation() {
 // G                       print battery ids, match order, marks, settings
 // A 7 12                  battery 12 is now in bay 7, id 0 = unassigned
 // O 3,7u,1                match order by bay, u = already used, O alone clears
-// F 1                     flags: 1 = order lights on, 2 = recycle when full
+// F 1                     flags: 1 = order lights on, 2 = recycle when full,
+//                         4 = the next light skips batteries that are not full
 // C 7 6                   manual mark on bay 7 in color 6, color 0 = off, bay 0 = all
 // B 60                    brightness 5 to 255
 // H 12                    replay saved sessions newer than number 12
@@ -1015,13 +1054,16 @@ void handleCommand() {
     cfgDirty = true;
     findNext();
     printConfig(2);
+    qOrder = false;  // just printed it
   } else if (c == 'F') {
     int16_t f = nextNum(p);
     if (f >= 0) {
-      cfg.flags = f & (CF_ORDER | CF_RECYCLE);
+      cfg.flags = f & CF_ALL;
       cfgDirty = true;
     }
+    findNext();
     printConfig(2);
+    qOrder = false;
   } else if (c == 'C') {
     int16_t bay = nextNum(p);
     int16_t color = nextNum(p);

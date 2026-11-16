@@ -14,6 +14,7 @@ export const LIGHT = {
   orange: '#ff6a1a',
   green: '#30d158',
   blue: '#40b0ff',
+  purple: '#9a4dff',
   magenta: '#ff2dd1',
   white: '#ffffff',
 };
@@ -34,9 +35,9 @@ export function barPixels(b: BarInput): Pixel[] {
   if (b.identify) return px.map(() => ({ color: LIGHT.white, anim: 'strobe' as const }));
   if (!b.state) return px;
 
-  // with marks in play the top pixel is the mark and the one under it stays dark
-  const marks = b.orderOn || b.mark > 0;
-  const h = marks ? PIXELS - 2 : PIXELS;
+  // a bar in the match order, or with a manual mark, gives its top pixel to that light
+  const marks = (b.orderOn && b.q !== '-') || b.mark > 0;
+  const h = marks ? PIXELS - 1 : PIXELS;
   const fill = (n: number, p: Pixel) => {
     for (let k = 0; k < n; k++) px[k] = p;
   };
@@ -68,7 +69,7 @@ export function barPixels(b: BarInput): Pixel[] {
   if (b.mark > 0) {
     px[PIXELS - 1] = { color: MARK_COLORS[b.mark]?.css ?? LIGHT.white };
   } else if (b.orderOn && b.state !== 'EMPTY') {
-    if (b.q === 'U') px[PIXELS - 1] = { color: LIGHT.yellow };
+    if (b.q === 'U') px[PIXELS - 1] = { color: LIGHT.purple };
     else if (b.q === 'N') px[PIXELS - 1] = { color: LIGHT.blue, anim: 'pulse' };
   }
   return px;

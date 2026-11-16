@@ -501,10 +501,8 @@ export function bayOf(state: PitState, batteryId: number): number {
   return state.ids.indexOf(batteryId) + 1;
 }
 
-/** The bay with the light blue pixel right now, 0 if none. */
+/** The bay with the light blue pixel right now, 0 if none. The monitor
+ *  prints the order every time that light moves, so this is always fresh. */
 export function nextBay(state: PitState): number {
-  const live = state.bays.find((b) => b && b.q === 'N');
-  if (live) return live.bay;
-  const stillValid = state.bays.some((b) => b && b.q !== '-');
-  return stillValid ? 0 : state.order.next;
+  return state.order.next;
 }

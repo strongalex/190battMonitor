@@ -1,9 +1,22 @@
 // Desktop shell. The page talks to the monitor through Web Serial; this
 // file only opens the window and lets the page pick a serial port.
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const fs = require('node:fs');
 const path = require('node:path');
 
 const dev = process.argv.includes('--dev');
+const page = path.join(__dirname, '..', 'dist', 'index.html');
+const icon = path.join(__dirname, '..', 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+
+// Only one window may hold the serial port. A second launch, say from a
+// double-clicked shortcut, brings the open window forward instead.
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+});
+if (process.platform === 'win32') app.setAppUserModelId('org.team190.pitbatteries');
 let win = null;
 let pickPort = null;   // callback waiting for the user's choice
 let ports = [];
@@ -19,6 +32,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     title: 'Pit Batteries',
+    icon,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     backgroundColor: '#1c1c1e',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false },
@@ -52,7 +66,7 @@ function createWindow() {
   });
 
   if (dev) win.loadURL('http://localhost:5190');
-  else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  else win.loadFile(page);
   win.on('closed', () => { win = null; });
 }
 
@@ -62,6 +76,11 @@ ipcMain.on('serial:choose', (_e, portId) => {
 });
 
 app.whenReady().then(() => {
+  if (!dev && !fs.existsSync(page)) {
+    dialog.showErrorBox('Pit Batteries is not built yet', 'Open a terminal in the desktop folder and run:\n\n  npm run build\n\nThen open the app again.');
+    app.quit();
+    return;
+  }
   createWindow();
   app.on('activate', () => { if (!win) createWindow(); });
 });

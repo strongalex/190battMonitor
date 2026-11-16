@@ -1,6 +1,6 @@
 import { CSSProperties, ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { barPixels, BarInput } from '../lib/lights';
-import { BayView, PitState } from '../lib/pit';
+import { BayView, nextBay, PitState } from '../lib/pit';
 
 // ---------- icons ----------
 const PATHS: Record<string, ReactNode> = {
@@ -40,10 +40,13 @@ export function LedBar({ input, small }: { input: BarInput; small?: boolean }) {
 
 export function barInput(state: PitState, bay: number): BarInput {
   const view: BayView | null = state.bays[bay - 1];
+  // from the order itself, which updates the moment it changes
+  const item = state.order.items.find((i) => i.bay === bay);
+  const q = !item ? '-' : item.used ? 'U' : nextBay(state) === bay ? 'N' : 'Q';
   return {
     state: view?.state ?? null,
     pct: view?.pct ?? 0,
-    q: view?.q ?? '-',
+    q,
     orderOn: (state.order.flags & 1) === 1,
     mark: state.marks[bay - 1],
     identify: state.identifyBay === bay,
