@@ -6,14 +6,15 @@
   --fd: 'Barlow Condensed', 'Arial Narrow', sans-serif;
   --fb: 'Barlow', system-ui, sans-serif;
   --fm: 'Share Tech Mono', ui-monospace, monospace;
-  --u: min(0.1vw, 0.178vh);          /* one unit: 1/1000 of a 16:9 screen */
+  --k: 0.84;                         /* text and spacing scale; Bigger text sets 1 */
+  --u: calc(min(0.1cqw, 0.178cqh) * var(--k)); /* one unit: 1/1000 of the tab, if it were 16:9 */
   --fs-hdr: calc(26 * var(--u));
   --fs-lbl: calc(15 * var(--u));
   --fs-sm: calc(13 * var(--u));
   --fs-body: calc(17 * var(--u));
   --pad: calc(14 * var(--u));
   --r: calc(6 * var(--u));
-  position: fixed; inset: 0; z-index: 100; overflow: hidden;
+  position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden;
   display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
   background: var(--bg); color: var(--text); font-family: var(--fb); font-size: var(--fs-body);
   cursor: default; user-select: none;
@@ -34,7 +35,9 @@
   --cd: #ffd600; --cd-soft: rgba(255, 214, 0, .06);
   --text: #eef0f8; --text-dim: #6b7899; --text-mid: #9ba8cc;
 }
-.tv.tv-big { --u: min(0.118vw, 0.21vh); }
+/* TV mode fills its tab; full screen is the same element at screen size */
+.tv-host { flex: 1; min-height: 0; min-width: 0; display: flex; container-type: size; background: #000; }
+.tv.tv-big { --k: 1; }
 .tv .dot { width: calc(9 * var(--u)); height: calc(9 * var(--u)); border-radius: 50%; display: inline-block; flex: none; }
 
 /* header */
@@ -223,3 +226,20 @@
 .tv-rack-side .tv-bay-name { font-size: calc(17 * var(--u)); }
 .tv-rack-side .tv-bay-name .tv-tag, .tv-rack-side .tv-bayword { display: none; }
 .tv-rack-side .tv-bay-meta { font-size: calc(10.5 * var(--u)); gap: calc(4 * var(--u)); }
+
+/* more at a glance */
+.tv-rank { font-family: var(--fd); font-size: var(--fs-lbl); font-weight: 700; letter-spacing: .08em; color: var(--text-mid); white-space: nowrap; }
+.tv-rank b { color: var(--accent); font-size: 1.35em; }
+.tv-pct { font-family: var(--fd); font-size: calc(15 * var(--u)); font-weight: 700; color: var(--text-mid); }
+.tv-then { border: 2px solid var(--border2); border-radius: var(--r); padding: calc(6 * var(--u)) calc(12 * var(--u)); background: var(--surface); }
+.tv-then-row { display: flex; align-items: baseline; gap: calc(12 * var(--u)); font-family: var(--fd); font-size: var(--fs-lbl); font-weight: 700;
+  color: var(--text-mid); white-space: nowrap; overflow: hidden; }
+.tv-then-row b { font-size: calc(24 * var(--u)); color: var(--text); }
+.tv-then-side.red { color: #ef9a9a; } .tv-then-side.blue { color: #64b5f6; }
+.tv-then-batt { margin-left: auto; color: var(--accent); }
+.tv-upnext { margin-top: calc(14 * var(--u)); display: flex; flex-direction: column; gap: calc(4 * var(--u)); }
+.tv-up-row { display: grid; grid-template-columns: 1.5fr 0.3fr 1fr 0.6fr 1fr; align-items: baseline; gap: calc(6 * var(--u));
+  font-family: var(--fd); font-size: calc(17 * var(--u)); font-weight: 700; color: var(--text-mid); white-space: nowrap;
+  border-bottom: 1px solid var(--border); padding: calc(4 * var(--u)) 0; }
+.tv-up-row b { color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+.tv-up-row .tv-then-batt { text-align: right; overflow: hidden; text-overflow: ellipsis; }

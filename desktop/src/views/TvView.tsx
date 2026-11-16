@@ -106,7 +106,7 @@ function Chips({ m, team }: { m: EventMatch; team: number }) {
   );
 }
 
-export function TvView({ state, onExit }: { state: PitState; onExit: () => void }) {
+export function TvView({ state }: { state: PitState }) {
   const plan = usePlan();
   const [now, setNow] = useState(Date.now());
   const [big, setBig] = useState(() => load<boolean>('pit190.tvBig', false));
@@ -115,14 +115,25 @@ export function TvView({ state, onExit }: { state: PitState; onExit: () => void 
   const [tab, setTab] = useState<Tab>(() => (load<Layout>('pit190.tvLayout', 'stream') === 'rack' ? 'batt' : 'rack'));
   const [pinned, setPinned] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
   const team = plan.settings.team;
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onExit();
-    window.addEventListener('keydown', key);
-    return () => { clearInterval(t); window.removeEventListener('keydown', key); };
-  }, [onExit]);
+    const onFull = () => setFull(document.fullscreenElement === hostRef.current);
+    // the desktop app does not leave full screen on Esc by itself
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && document.fullscreenElement) void document.exitFullscreen(); };
+    document.addEventListener('fullscreenchange', onFull);
+    window.addEventListener('keydown', onKey);
+    return () => { clearInterval(t); document.removeEventListener('fullscreenchange', onFull); window.removeEventListener('keydown', onKey); };
+  }, []);
+
+  // full screen only when asked; Esc leaves it
+  const toggleFull = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void hostRef.current?.requestFullscreen().catch(() => undefined);
+  };
 
   const info = useMemo(() => eventFor(plan, now), [plan, Math.floor(now / 15000)]); // eslint-disable-line react-hooks/exhaustive-deps
   const hasRanks = !!info?.rankings.length;
@@ -162,6 +173,11 @@ export function TvView({ state, onExit }: { state: PitState; onExit: () => void 
   const onField = info?.onField;
   const onDeck = onField ? info?.matches[onField.index + 1] : undefined;
   const ahead = next && onField ? next.index - onField.index : null;
+  const then = next ? info?.ours.find((m) => !m.played && m.index > next.index) ?? null : null;
+  const thenBay = then ? planStore.bayFor(then.key) : 0;
+  const myRank = info?.rankings.find((r) => r.team === team);
+  const upcoming = info?.ours.filter((m) => !m.played).slice(0, 6) ?? [];
+  const at = (t: number | null) => (t ? new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '');
 
   const strengths = useMemo(
     () => state.catalog.filter((b) => !b.retired).map((b) => batteryStrength(b, state.sessions)).sort((a, b) => b.score - a.score),
@@ -213,6 +229,7 @@ export function TvView({ state, onExit }: { state: PitState; onExit: () => void 
             <div className="tv-row-lbl">{m.label}</div>
             <Chips m={m} team={team} />
             <div className="tv-row-r">
+              {m.ours && !m.played && ourWinChance(m) !== null && <span className="tv-pct">{Math.round(ourWinChance(m)! * 100)}%</span>}
               {m.ours && bay > 0 && <span className="tv-batt-chip">{batteryLabel(state, bay)}</span>}
               {m.redScore !== null && m.blueScore !== null
                 ? <span className="tv-score"><span className="b">{m.blueScore}</span> – <span className="r">{m.redScore}</span></span>
@@ -236,7 +253,8 @@ export function TvView({ state, onExit }: { state: PitState; onExit: () => void 
     : <><div className="tv-sec-lbl">The rack</div>{rackGrid}{schedule}</>;
 
   return (
-    <div className={`tv theme-${theme} layout-${layout}${big ? ' tv-big' : ''}`}>
+    <div className="tv-host" ref={hostRef}>
+    <div className={`tv theme-${theme} layout-${layout}${big ? ' tv-big' : ''}${full ? ' tv-full' : ''}`}>
       <header className="tv-hdr">
         <div className="tv-hdr-l">
           <div className="tv-logo"><span className="tv-badge">190</span>PIT<span className="acc">BATTERIES</span></div>
@@ -252,6 +270,7 @@ export function TvView({ state, onExit }: { state: PitState; onExit: () => void 
           )}
         </div>
         <div className="tv-hdr-r">
+          {myRank && <div className="tv-rank">RANK <b>{myRank.rank}</b> · {myRank.wins}-{myRank.losses}-{myRank.ties}</div>}
           <div className="tv-clk">{clock(now)}</div>
           <div className="tv-team">#{team}</div>
           <div className={`tv-live ${status}`}><span className="dot" />{status === 'live' ? 'Live' : status === 'stale' ? 'Offline' : 'No rack'}</div>
@@ -271,6 +290,7 @@ export function TvView({ state, onExit }: { state: PitState; onExit: () => void 
               <div className="tv-next-sub">
                 {next.time ? `${next.timeIsEstimate ? 'About ' : 'Est. '}${new Date(next.time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : ''}
                 {ourWinChance(next) !== null && ` · ${Math.round(ourWinChance(next)! * 100)}% to win`}
+                {next.predRed !== null && next.predBlue !== null && ` · forecast ${Math.round(next.ours === 'red' ? next.predRed : next.predBlue)}–${Math.round(next.ours === 'red' ? next.predBlue : next.predRed)}`}
               </div>
               <div className="tv-alli">
                 <div className="tv-alli-box blue">
@@ -315,6 +335,19 @@ export function TvView({ state, onExit }: { state: PitState; onExit: () => void 
               Your bumper color: <b>{next.ours === 'red' ? 'RED' : 'BLUE'}</b>
             </div>
           )}
+
+          {then && (
+            <div className="tv-then">
+              <div className="tv-sec-lbl">Then</div>
+              <div className="tv-then-row">
+                <b>{then.label}</b>
+                <span className={`tv-then-side ${then.ours}`}>{then.ours === 'red' ? 'RED' : 'BLUE'}</span>
+                <span>{then.time ? `${then.timeIsEstimate ? '≈ ' : ''}${at(then.time)}` : ''}</span>
+                {ourWinChance(then) !== null && <span>{Math.round(ourWinChance(then)! * 100)}% to win</span>}
+                <span className="tv-then-batt">{thenBay ? batteryLabel(state, thenBay) : ''}</span>
+              </div>
+            </div>
+          )}
         </section>
 
         <section className="tv-right">
@@ -324,7 +357,27 @@ export function TvView({ state, onExit }: { state: PitState; onExit: () => void 
             <button type="button" className={tab === 'rank' ? 'on' : ''} disabled={!hasRanks} onClick={() => { setTab('rank'); setPinned(true); }}>Rankings</button>
           </div>
           {tab === 'rack' && layout === 'stream' ? (
-            <div className="tv-rack-side">{rackGrid}</div>
+            <div className="tv-rack-side">
+              {rackGrid}
+              {upcoming.length > 0 && (
+                <div className="tv-upnext">
+                  <div className="tv-sec-lbl">Our next matches</div>
+                  {upcoming.map((m) => {
+                    const bay = planStore.bayFor(m.key);
+                    const p = ourWinChance(m);
+                    return (
+                      <div key={m.key} className="tv-up-row">
+                        <b>{m.label}</b>
+                        <span className={`tv-then-side ${m.ours}`}>{m.ours === 'red' ? 'R' : 'B'}</span>
+                        <span>{m.time ? `${m.timeIsEstimate ? '≈' : ''}${at(m.time)}` : ''}</span>
+                        <span>{p !== null ? `${Math.round(p * 100)}%` : ''}</span>
+                        <span className="tv-then-batt">{bay ? batteryLabel(state, bay) : ''}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           ) : tab === 'rank' && hasRanks ? (
             <div className="tv-table">
               <div className="tv-th"><span>#</span><span>TEAM</span><span>W-L-T</span><span>RP</span></div>
@@ -364,8 +417,9 @@ export function TvView({ state, onExit }: { state: PitState; onExit: () => void 
         <button type="button" className="tv-btn" onClick={() => pickLayout(layout === 'stream' ? 'rack' : 'stream')}>{layout === 'stream' ? 'Rack view' : 'Stream view'}</button>
         <button type="button" className="tv-btn" onClick={() => pickTheme(theme === '190' ? 'pf' : '190')}>{theme === '190' ? 'PitFUSION colors' : '190 colors'}</button>
         <button type="button" className="tv-btn" onClick={toggleBig}>{big ? 'Normal text' : 'Bigger text'}</button>
-        <button type="button" className="tv-btn" onClick={onExit}>Exit TV mode</button>
+        <button type="button" className="tv-btn" onClick={toggleFull}>{full ? 'Exit full screen' : 'Full screen'}</button>
       </footer>
+    </div>
     </div>
   );
 }
