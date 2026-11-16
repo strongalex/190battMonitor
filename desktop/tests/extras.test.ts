@@ -14,7 +14,7 @@ const session = (b: number, more: Partial<StoredSession> = {}): StoredSession =>
   seq++;
   return { key: `k${seq}`, source: 'monitor', seq, end: `2026-03-01 ${String(seq % 24).padStart(2, '0')}:00:00`, batt: b, bay: 1, full: true, ah: 4, chargeMin: 90, v0: 12.2, restV: 13.0, ir: 15, ...more };
 };
-const test = (more: Partial<LoadTest>): LoadTest => ({ date: new Date().toISOString().slice(0, 10), ah: null, ir: null, health: null, note: '', ...more });
+const test = (more: Partial<LoadTest>): LoadTest => ({ date: new Date().toISOString().slice(0, 10), ah: null, startV: null, endV: null, note: '', ...more });
 const run = (b: number, key: string, at = new Date('2026-03-10').getTime()): MatchRun =>
   ({ key, label: key, at, batt: b, pulledAt: '', usedAh: 3, inProgress: false, cameBackV: 12, ir: 15 });
 
@@ -22,8 +22,10 @@ describe('load tests', () => {
   it('rates whichever readings are there', () => {
     expect(testScore(test({}))).toBeNull();
     expect(testScore(test({ ah: 17 }))).toBe(1);
-    expect(testScore(test({ ah: 12, health: 100 }))).toBe(0.5);
-    expect(testScore(test({ ir: 11 }))).toBe(1);
+    expect(testScore(test({ ah: 12, startV: 12.8 }))).toBe(0.25); // capacity counts three quarters
+    expect(testScore(test({ ah: 17, startV: 12.2, endV: 10.8 }))).toBe(0.75);
+    expect(testScore(test({ startV: 12.8 }))).toBe(1);
+    expect(testScore(test({ ah: 15, endV: 10.5 }))).toBe(testScore(test({ ah: 15, endV: 11.5 }))); // end V is only the cutoff
   });
 
   it('flags a weak test and counts toward strength', () => {
@@ -33,6 +35,18 @@ describe('load tests', () => {
     const plain = batteryStrength(batt(1), sessions).score;
     expect(batteryStrength(batt(1, { tests: [test({ ah: 17 })] }), sessions).score).toBeGreaterThan(plain);
     expect(batteryStrength(weak, sessions).score).toBeLessThan(plain);
+  });
+
+  it('flags a start voltage that sags under load, and says where the test stopped', () => {
+    const sag = batteryStats(batt(1, { tests: [test({ ah: 14, startV: 12.1, endV: 10.8 })] }), [session(1)]);
+    const signal = sag.signals.find((s) => s.title === 'Load test came in low')!;
+    expect(signal.level).toBe('check');
+    expect(signal.detail).toContain('14 Ah capacity to 10.8 V');
+    expect(signal.detail).toContain('started at 12.1 V under load');
+    expect(batteryStats(batt(1, { tests: [test({ ah: 16, startV: 12.7, endV: 10.8 })] }), [session(1)]).signals.map((s) => s.title)).not.toContain('Load test came in low');
+    // an old battery with a weak recent test gets the test's warning, not the age one asking for a test
+    const old = batteryStats(batt(1, { year: 2020, tests: [test({ ah: 12.5 })] }), [session(1)], 2026).signals.map((s) => s.title);
+    expect(old).toEqual(['Load test came in low']);
   });
 
   it('a good recent test clears the age warning, the newest test wins', () => {

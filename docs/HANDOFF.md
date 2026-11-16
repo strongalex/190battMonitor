@@ -473,7 +473,7 @@ Nothing on a card needs a battery to have run a match. Matches, wins and Clutch 
 
 | Stat | From | Empty bar to full bar |
 |---|---|---|
-| Power | Capacity from the latest load test in the last year, else resting voltage, last three | 12 to 17 Ah, or 12.6 V to 13.3 V |
+| Power | Tested capacity from the latest CBA test in the last year, else resting voltage, last three | 12 to 17 Ah, or 12.6 V to 13.3 V |
 | Punch | Resistance at charge start, last three | 30 to 8 mΩ |
 | Stamina | Voltage when it comes back, last three | 11.4 V to 12.6 V |
 | Recharge | Time to full, last five | 240 to 60 minutes |
@@ -501,13 +501,18 @@ A card pops up in the corner when a battery reaches one: 10, 25, 50, 100 or 200 
 
 **Load tests**
 
-Batteries, pick a battery, Load tests. Type in a load tester's result: date and any of capacity (Ah, from a capacity tester), resistance (mΩ, from a Battery Beak style tester) and health (percent). The latest test from the last year counts toward strength, so it moves the match planner and the card rating, and its capacity becomes the card's Power stat. A weak test raises a signal. A strong test from the last six months clears the age warning, because it answers it.
+Batteries, pick a battery, Load tests. Type in the results from the CBA (West Mountain Radio Computerized Battery Analyzer): the date, the tested capacity in Ah, and the start and end voltage. Put the load and cutoff in the note, such as "7.5 A to 10.8 V", and use the same ones every time so tests compare.
+
+- **Capacity** is the real measure. It counts three quarters of the test's score, from 12 Ah (poor) to 17 Ah (strong), and becomes the card's Power stat.
+- **Start voltage** is the voltage as the load comes on. A battery that sags straight away is weak or was not fully charged. It counts the other quarter, from 12.2 V to 12.8 V.
+- **End voltage** is where the test stopped, which is normally the cutoff it was set to, so it says nothing about the battery. It is kept for the record and shown with the capacity.
+
+The latest test from the last year counts toward strength, so it moves the match planner and the card rating. A weak test raises a signal. Any test from the last six months replaces the age warning, which only asks for a test. The limits are a starting point; adjust them in `desktop/src/lib/health.ts` once you have a season of your own tests.
 
 | Reading | Watch | Load test it |
 |---|---|---|
 | Capacity | under 14.5 Ah | under 13 Ah |
-| Resistance | over 18 mΩ | over 22 mΩ |
-| Health | under 85 % | under 70 % |
+| Start voltage | under 12.4 V | under 12.2 V |
 
 **Wrong battery check**
 
@@ -523,7 +528,7 @@ The Batteries screen flags a battery when its logs show one of these. They are h
 | Resting voltage is falling | Latest resting voltage is 0.15 V or more under its early sessions |
 | Not reaching full | Charged two hours or more without finishing |
 | Resistance is rising | Latest readings are 25 percent and 4 milliohms or more above its early ones |
-| Getting old | Three or more years in service, unless a good load test in the last six months says otherwise |
+| Getting old | Three or more years in service, with no CBA test in the last six months |
 | Load test came in low | The latest load test, from the last year, is under the limits in Load tests above |
 
 **Command-line tool**

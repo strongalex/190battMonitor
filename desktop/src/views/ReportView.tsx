@@ -2,7 +2,7 @@
 // Shown full screen, printed or saved as a PDF from here.
 import { useState } from 'react';
 import { formatWhen, LineChart } from '../components/ui';
-import { Battery, batteryStats, BatteryStats, LEVEL_LABEL, StoredSession } from '../lib/health';
+import { Battery, batteryStats, BatteryStats, LEVEL_LABEL, LoadTest, StoredSession } from '../lib/health';
 import { MatchRun } from '../lib/matchLog';
 import { PitState } from '../lib/pit';
 import { runsFor, usePlan } from '../lib/planStore';
@@ -25,6 +25,13 @@ function halves(xs: number[]): [number | null, number | null] {
   if (xs.length < 2) return [null, xs.length ? xs[0] : null];
   const half = Math.floor(xs.length / 2);
   return [mean(xs.slice(0, half)), mean(xs.slice(-Math.min(3, xs.length - half)))];
+}
+
+/** The latest CBA test in a few characters: capacity, else start voltage, and when. */
+function cba(t: LoadTest | null): string {
+  if (!t) return '–';
+  const what = t.ah != null ? `${t.ah} Ah` : t.startV != null ? `${t.startV.toFixed(2)} V start` : '';
+  return `${what}, ${t.date}`;
 }
 
 function rowFor(b: Battery, sessions: StoredSession[], runs: MatchRun[], year: number): Row {
@@ -104,7 +111,7 @@ export function ReportView({ state, onClose }: { state: PitState; onClose: () =>
           <thead>
             <tr>
               <th>Battery</th><th>Since</th><th className="r">Charges</th><th className="r">Charge put in</th><th className="r">Used per match</th>
-              <th>Resting voltage</th><th>Resistance</th><th>Health</th><th>Verdict</th>
+              <th>Resting voltage</th><th>Resistance</th><th>CBA test</th><th>Health</th><th>Verdict</th>
             </tr>
           </thead>
           <tbody>
@@ -117,6 +124,7 @@ export function ReportView({ state, onClose }: { state: PitState; onClose: () =>
                 <td className="r">{r.perMatch === null ? '–' : `${v2(r.perMatch)} Ah`}</td>
                 <td>{trend(r.restEarly, r.restLate, 2, 'V')}</td>
                 <td>{trend(r.irEarly, r.irLate, 0, 'mΩ')}</td>
+                <td>{cba(r.stats.lastTest)}</td>
                 <td>{LEVEL_LABEL[r.stats.level]}</td>
                 <td><span className={`verdict v-${r.verdict.replace(/[^a-z]/gi, '').toLowerCase()}`}>{r.verdict}</span></td>
               </tr>
@@ -124,8 +132,8 @@ export function ReportView({ state, onClose }: { state: PitState; onClose: () =>
           </tbody>
         </table>
         <p className="report-note">
-          Verdicts come from the charge logs only: falling resting voltage, rising resistance, coming back low, never finishing, and age.
-          The monitor never loads a battery, so confirm with a load tester before retiring one. Resistance is measured roughly, at the start
+          Verdicts come from the charge logs (falling resting voltage, rising resistance, coming back low, never finishing, age) and the latest
+          CBA test entered for each battery. The monitor never loads a battery, so run a CBA test before retiring one. Resistance is measured roughly, at the start
           of each charge, and includes the leads; compare a battery with its own past.
         </p>
       </div>
@@ -145,11 +153,28 @@ export function ReportView({ state, onClose }: { state: PitState; onClose: () =>
             <div><span>Matches tracked</span><b>{r.runs.length}</b></div>
             <div><span>Used per match</span><b>{r.perMatch === null ? '–' : `${v2(r.perMatch)} Ah`}</b></div>
             <div><span>Last rested at</span><b>{v2(r.stats.lastRestV)} V</b></div>
+            <div><span>Last CBA test</span><b>{cba(r.stats.lastTest)}</b></div>
           </div>
           <div className="report-signals">
             <b>{LEVEL_LABEL[r.stats.level]}</b>
             {r.stats.signals.length ? r.stats.signals.map((s) => <div key={s.title}>• {s.title}: {s.detail}</div>) : <div>Nothing in the logs stands out.</div>}
           </div>
+          {(r.b.tests?.length ?? 0) > 0 && (
+            <table className="report-table report-cba">
+              <thead><tr><th>CBA test</th><th className="r">Capacity</th><th className="r">Start</th><th className="r">End</th><th>Note</th></tr></thead>
+              <tbody>
+                {[...r.b.tests!].sort((a, b) => (a.date < b.date ? 1 : -1)).map((t, k) => (
+                  <tr key={k}>
+                    <td>{t.date}</td>
+                    <td className="r">{t.ah != null ? `${t.ah} Ah` : '–'}</td>
+                    <td className="r">{t.startV != null ? `${t.startV.toFixed(2)} V` : '–'}</td>
+                    <td className="r">{t.endV != null ? `${t.endV.toFixed(2)} V` : '–'}</td>
+                    <td>{t.note}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
           <div className="report-charts">
             <div><div className="t">Resting voltage, an hour after full</div><LineChart points={points(r.stats.sessions, (s) => s.restV)} unit="V" height={130} empty="Not measured" /></div>
             <div><div className="t">Resistance at the start of charging</div><LineChart points={points(r.stats.sessions, (s) => s.ir ?? 0)} unit="mΩ" digits={0} height={130} empty="Not measured" /></div>

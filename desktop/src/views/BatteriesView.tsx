@@ -26,18 +26,18 @@ const num = (v: string) => (v.trim() === '' || Number.isNaN(Number(v)) ? null : 
 function LoadTests({ battery }: { battery: Battery }) {
   const [date, setDate] = useState(today);
   const [ah, setAh] = useState('');
-  const [ir, setIr] = useState('');
-  const [health, setHealth] = useState('');
+  const [startV, setStartV] = useState('');
+  const [endV, setEndV] = useState('');
   const [note, setNote] = useState('');
   const tests = [...(battery.tests ?? [])].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  const reading = { ah: num(ah), ir: num(ir), health: num(health) };
-  const ok = /^\d{4}-\d{2}-\d{2}$/.test(date) && (reading.ah !== null || reading.ir !== null || reading.health !== null);
+  const reading = { ah: num(ah), startV: num(startV), endV: num(endV) };
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(date) && (reading.ah !== null || reading.startV !== null);
 
   const add = () => {
     if (!ok) return;
     const t: LoadTest = { date, ...reading, note: note.trim() };
     pit.updateBattery(battery.id, { tests: [...(battery.tests ?? []), t] });
-    setAh(''); setIr(''); setHealth(''); setNote('');
+    setAh(''); setStartV(''); setEndV(''); setNote('');
   };
   const remove = (t: LoadTest) => pit.updateBattery(battery.id, { tests: (battery.tests ?? []).filter((x) => x !== t) });
 
@@ -45,27 +45,27 @@ function LoadTests({ battery }: { battery: Battery }) {
     <div className="card pad stack">
       <div className="card-head" style={{ padding: 0 }}><h2>Load tests</h2></div>
       <div className="muted" style={{ fontSize: 12 }}>
-        Type in a load tester's results. Fill in whatever your tester gives: capacity from a capacity tester, resistance or health from a Battery Beak style tester.
-        The latest test counts toward strength, the match planner and the battery's card.
+        Type in the results from the CBA: tested capacity, and the voltage at the start and end of the test. Note the load and cutoff, and keep them the same
+        from test to test so the numbers compare. The latest test counts toward strength, the match planner and the battery's card.
       </div>
       <div className="lt-form">
         <label className="field"><span>Date</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
         <label className="field"><span>Capacity, Ah</span><input className="input num" inputMode="decimal" value={ah} placeholder="15.2" onChange={(e) => setAh(e.target.value)} /></label>
-        <label className="field"><span>Resistance, mΩ</span><input className="input num" inputMode="decimal" value={ir} placeholder="14" onChange={(e) => setIr(e.target.value)} /></label>
-        <label className="field"><span>Health, %</span><input className="input num" inputMode="decimal" value={health} placeholder="95" onChange={(e) => setHealth(e.target.value)} /></label>
-        <label className="field lt-note"><span>Test note</span><input className="input" value={note} placeholder="Tester, load, anything odd" onChange={(e) => setNote(e.target.value)} /></label>
+        <label className="field"><span>Start, V</span><input className="input num" inputMode="decimal" value={startV} placeholder="12.65" onChange={(e) => setStartV(e.target.value)} /></label>
+        <label className="field"><span>End, V</span><input className="input num" inputMode="decimal" value={endV} placeholder="10.80" onChange={(e) => setEndV(e.target.value)} /></label>
+        <label className="field lt-note"><span>Test note</span><input className="input" value={note} placeholder="e.g. 7.5 A to 10.8 V" onChange={(e) => setNote(e.target.value)} /></label>
         <button type="button" className="btn primary" disabled={!ok} onClick={add}>Add test</button>
       </div>
       {tests.length > 0 && (
         <div className="table-wrap"><table className="t lt-table">
-          <thead><tr><th>Date</th><th>Capacity</th><th>Resistance</th><th>Health</th><th>Note</th><th /></tr></thead>
+          <thead><tr><th>Date</th><th>Capacity</th><th>Start</th><th>End</th><th>Note</th><th /></tr></thead>
           <tbody>
             {tests.map((t, k) => (
               <tr key={`${t.date}-${k}`}>
                 <td>{t.date}</td>
                 <td className="num">{t.ah !== null ? `${t.ah} Ah` : '–'}</td>
-                <td className="num">{t.ir !== null ? `${t.ir} mΩ` : '–'}</td>
-                <td className="num">{t.health !== null ? `${t.health}%` : '–'}</td>
+                <td className="num">{t.startV != null ? `${t.startV.toFixed(2)} V` : '–'}</td>
+                <td className="num">{t.endV != null ? `${t.endV.toFixed(2)} V` : '–'}</td>
                 <td className="muted">{t.note}</td>
                 <td><button type="button" className="btn small quiet" aria-label={`Remove the test from ${t.date}`} onClick={() => remove(t)}>Remove</button></td>
               </tr>
@@ -131,7 +131,7 @@ function Detail({ state, battery }: { state: PitState; battery: Battery }) {
             <div><div className="title">{s.title}</div><div className="detail-text">{s.detail}</div></div>
           </div>
         ))}
-        <div className="faint" style={{ fontSize: 11, marginTop: 8 }}>From charge logs only. The monitor never loads a battery, so a load tester is still the real test.</div>
+        <div className="faint" style={{ fontSize: 11, marginTop: 8 }}>From the charge logs and the latest CBA test below. The monitor never loads a battery, so the CBA is the real test.</div>
       </div>
 
       <LoadTests battery={battery} />

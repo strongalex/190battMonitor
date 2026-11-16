@@ -260,7 +260,7 @@ export function PlanView({ state }: { state: PitState }) {
                 </div>
               )}
               <div className="faint" style={{ fontSize: 11, padding: '0 14px 12px' }}>
-                Strength comes from the charge logs: health signals, resting voltage, and age. A load tester is still the real test.
+                Strength comes from the charge logs (health signals, resting voltage, age) and the latest CBA test when one is entered on the Batteries screen.
               </div>
             </div>
           </div>

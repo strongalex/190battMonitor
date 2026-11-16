@@ -288,7 +288,7 @@ export function CardsView({ state }: { state: PitState }) {
             {shown.map((c) => <TradingCard key={c.battery.id} card={c} onOpen={() => setOpen(c.battery.id)} />)}
           </div>
           <div className="muted tc-note">
-            Overall is the same strength score the match planner uses. The stats are for fun and for spotting trends; a load tester is still the real test.
+            Overall is the same strength score the match planner uses. The stats are for fun and for spotting trends. Enter CBA results on the Batteries screen and they count too.
           </div>
         </>
       )}
