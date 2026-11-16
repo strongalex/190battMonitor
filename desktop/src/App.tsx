@@ -5,13 +5,15 @@ import { BatteriesView } from './views/BatteriesView';
 import { HistoryView } from './views/HistoryView';
 import { MonitorView } from './views/MonitorView';
 import { OrderView } from './views/OrderView';
+import { PlanView } from './views/PlanView';
 import { RackView } from './views/RackView';
 
-type Page = 'rack' | 'order' | 'batteries' | 'history' | 'monitor';
+type Page = 'rack' | 'order' | 'plan' | 'batteries' | 'history' | 'monitor';
 
 const PAGES: { id: Page; label: string; icon: string }[] = [
   { id: 'rack', label: 'Rack', icon: 'rack' },
   { id: 'order', label: 'Match Order', icon: 'order' },
+  { id: 'plan', label: 'Battery Plan', icon: 'plan' },
   { id: 'batteries', label: 'Batteries', icon: 'battery' },
   { id: 'history', label: 'History', icon: 'history' },
   { id: 'monitor', label: 'Monitor', icon: 'monitor' },
@@ -98,6 +100,7 @@ export function App() {
         <div className="view">
           {page === 'rack' && (everConnected || state.conn !== 'off' ? <RackView state={state} /> : <Welcome />)}
           {page === 'order' && <OrderView state={state} />}
+          {page === 'plan' && <PlanView state={state} />}
           {page === 'batteries' && <BatteriesView state={state} />}
           {page === 'history' && <HistoryView state={state} notify={setNote} />}
           {page === 'monitor' && <MonitorView state={state} />}

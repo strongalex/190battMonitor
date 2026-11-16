@@ -55,6 +55,7 @@ export interface PitState {
 
 interface Shell {
   platform: string;
+  match13?: import('./match13').M13Bridge;
   onPortList(cb: (ports: PortChoice[]) => void): void;
   choosePort(portId: string): void;
 }
