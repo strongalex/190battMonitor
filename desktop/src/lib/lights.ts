@@ -4,7 +4,8 @@ import { BayState, MARK_COLORS, QueueMark } from './protocol';
 
 export interface Pixel {
   color: string | null; // null = dark
-  anim?: 'pulse' | 'slow' | 'blink' | 'strobe';
+  anim?: 'pulse' | 'slow' | 'blink' | 'strobe' | 'chase';
+  delay?: number; // seconds, staggers a chase so it climbs the bar
 }
 
 export const LIGHT = {

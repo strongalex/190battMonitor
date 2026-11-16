@@ -1,6 +1,6 @@
 // Battery planning: which battery goes in the robot for which match.
 // Pure functions only, so every rule here can be tested without a network.
-import { Battery, batteryStats, Level, StoredSession } from './health';
+import { Battery, batteryStats, Level, StoredSession, testAgeDays, testScore } from './health';
 import type { OrderItem } from './protocol';
 import type { M13EventMatches, M13Match } from './match13';
 
@@ -185,12 +185,18 @@ export function batteryStrength(b: Battery, sessions: StoredSession[], thisYear 
   const health = HEALTH_PART[stats.level];
   const rest = restV === null ? 0.6 : clamp01((restV - 12.7) / (13.3 - 12.7));
   const young = age === null ? 0.6 : clamp01(1 - age / 4);
-  const score = Math.round(100 * (0.5 * health + 0.3 * rest + 0.2 * young));
+  // a load test from the last year, when there is one, counts for nearly a third
+  const test = stats.lastTest && testAgeDays(stats.lastTest) <= 365 ? stats.lastTest : null;
+  const load = test ? testScore(test) : null;
+  const score = Math.round(100 * (load === null
+    ? 0.5 * health + 0.3 * rest + 0.2 * young
+    : 0.35 * health + 0.2 * rest + 0.15 * young + 0.3 * load));
 
   const why = [
     stats.level === 'new' ? 'no history yet' : stats.level === 'good' ? 'healthy' : stats.signals.map((s) => s.title.toLowerCase()).join(', '),
     restV !== null ? `rests at ${restV.toFixed(2)} V` : null,
     age !== null ? (age === 0 ? 'new this year' : `${age} year${age === 1 ? '' : 's'} old`) : null,
+    test && load !== null ? `load tested ${test.date}` : null,
   ].filter(Boolean).join(' · ');
 
   return { id: b.id, name: b.name, score, level: stats.level, restV, age, why };

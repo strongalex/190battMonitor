@@ -326,11 +326,12 @@ To try it with nothing plugged in, press "Try the demo rack". The demo runs sixt
 
 | Screen | Use |
 |---|---|
-| Rack | The 15 bays as they sit on the rack, with the same lights. Hover a bay for the battery's details: live readings, health and strength, history, and the match it is down for. Click a bay to choose its battery, see live voltage and current, blink its bar, or set a mark light. |
+| Rack | The 15 bays as they sit on the rack, with the same lights. Hover a bay for the battery's details: live readings, health and strength, history, and the match it is down for. Warns when a bay's resistance does not fit the battery set to it. Click a bay to choose its battery, see live voltage and current, blink its bar, or set a mark light. |
 | Match Order | Two modes, plus the cart backups. **List**, the default: build the order for the day by hand, drag to reorder, mark batteries used, or let the app suggest an order, and switch the order lights, skipping, and reuse on and off. **Match plan**: pull the event's matches from Match13 and plan which battery runs each of our matches, strongest batteries in the hardest matches. |
-| Batteries | The catalog. One entry per battery with name, year, notes, and where it is. Shows charge history, trends, resistance, the matches it ran, and warning signals for each. The season report starts here. |
+| Batteries | The catalog. One entry per battery with name, year, notes, load tests, and where it is. Shows charge history, trends, resistance, the matches it ran, and warning signals for each. The season report starts here. |
+| Cards | Every battery as a trading card, with an overall rating, tier, role and eight stats, and the season recap. See Battery cards below. |
 | History | Every finished charge, and every match with the battery that ran it and the charge it used. Import SD card logs, export CSV, back up and restore. |
-| Monitor | Connection, brightness, clock, the event and its data keys, the rack effects (match alert, win celebration, quiet hours), a key to the lights, and a serial log. |
+| Monitor | Connection, brightness, clock, the event and its data keys, the rack effects (match alert, win celebration, quiet hours), a key to every light the rack can show (charging, top lights, whole-bar and whole-rack effects), and a serial log. |
 | TV Mode | A pit display for a TV or the laptop, as its own tab, modeled on PitFUSION. "Full screen" in its footer fills the screen with it. |
 
 **Who keeps what**
@@ -418,7 +419,7 @@ How it decides:
 |---|---|
 | How hard a match is | Our alliance's chance to win from Match13's forecast. "Hardest first" ranks the lowest chance first. "Closest first" ranks matches nearest 50 percent first, where a battery is most likely to change the result. |
 | Playoffs | With "Playoffs come first" on, every playoff match outranks every qual. |
-| Battery strength | 0 to 100, from the charge logs: health signals count half, average resting voltage of the last three charges counts 30 percent, and age counts 20 percent. Batteries with no history score in the middle. |
+| Battery strength | 0 to 100, from the charge logs: health signals count half, average resting voltage of the last three charges counts 30 percent, and age counts 20 percent. With a load test from the last year, the test counts 30 percent and the others shrink to 35, 20 and 15. Batteries with no history score in the middle. Matches run play no part, so a battery that sat out an event loses nothing. |
 | Assignment | The most important match gets the strongest battery that can be charged in time, then the next, and so on. Each battery gets a fair share of the matches, so the strongest are saved for the hard ones. |
 | Charged in time | A battery is never planned for two matches closer together than the recharge time, 75 minutes by default. With the monitor connected, a battery still charging is planned as ready in proportion to how far along it is, and a battery out of the rack is planned as needing a full charge. |
 | Times | Real times from The Blue Alliance when its key is saved. Otherwise estimated at 7 minutes a match, plus 60 minutes before playoffs; both numbers can be changed on the screen. |
@@ -457,6 +458,61 @@ Drag the dividers between the columns to resize them; each layout remembers its 
 
 Batteries, Season report. A summary page with every battery's charges, charge put in, charge used per match, resting voltage and resistance trends, health and a verdict (Keep, Watch, Load test, Retire?), then a page per battery with its signals and trend charts. Save as PDF or print it. The verdicts come from the charge logs only; confirm with a load tester before retiring anything.
 
+**Battery cards**
+
+The Cards screen shows every battery as a trading card, for fun and for a quick read on who is strong. Each card has:
+
+- an overall rating, the same strength score the match planner uses;
+- a tier from it: Diamond 85 and up, Gold 72, Silver 55, Bronze below;
+- a role: ACE for our three strongest (not counting backups), BKP for a cart backup, VET for three seasons or more, RKE for no history yet, STR otherwise, RET for retired;
+- lifetime charge put in, matches run and wins.
+
+Click a card for its stat sheet: where it is in the rack, its health, its milestones, and eight stats, each a bar of eight like a lightbar. A stat stays empty until there is data for it. "Blink its bay" finds it in the rack.
+
+Nothing on a card needs a battery to have run a match. Matches, wins and Clutch only fill in for batteries that did, and an empty Clutch never lowers the rating. Matches and wins come from the event loaded in the app.
+
+| Stat | From | Empty bar to full bar |
+|---|---|---|
+| Power | Capacity from the latest load test in the last year, else resting voltage, last three | 12 to 17 Ah, or 12.6 V to 13.3 V |
+| Punch | Resistance at charge start, last three | 30 to 8 mΩ |
+| Stamina | Voltage when it comes back, last three | 11.4 V to 12.6 V |
+| Recharge | Time to full, last five | 240 to 60 minutes |
+| Reliability | Charges that reached full | share of all charges, two or more |
+| Experience | Charges logged | 0 to 60 |
+| Clutch | Wins in the matches it ran | win rate |
+| Youth | Seasons in service | 4 to 0 |
+
+**Season recap**
+
+Cards, Season recap. The season's totals (charges, amp hours, hours on charge, batteries used, the busiest bay, and matches and wins when there are any) and awards, each shown with the winner's card. Pick an earlier season from the menu. Each battery wins one award at most, picked in this order, and an award with no qualifying battery is left out:
+
+| Award | Goes to |
+|---|---|
+| MVP | The highest overall rating |
+| Clutch | The best win rate, three matches or more. Only with matches tied to batteries. |
+| Workhorse | The most charge put in |
+| Quick Charger | The fastest average time to full, three full charges or more |
+| Rock Solid | The best Power stat |
+| Rookie of the Year | The best battery new this season |
+
+**Milestones**
+
+A card pops up in the corner when a battery reaches one: 10, 25, 50, 100 or 200 charges; 100, 250, 500 or 1000 amp hours; its first match; its first win; or a new tier. Click it to open the cards. Each is shown once, ever. The first time the app sees a battery's history it records what is already earned without popping anything up, and four or more at once show as one summary. The demo keeps its own list. A battery's milestones are listed on its stat sheet.
+
+**Load tests**
+
+Batteries, pick a battery, Load tests. Type in a load tester's result: date and any of capacity (Ah, from a capacity tester), resistance (mΩ, from a Battery Beak style tester) and health (percent). The latest test from the last year counts toward strength, so it moves the match planner and the card rating, and its capacity becomes the card's Power stat. A weak test raises a signal. A strong test from the last six months clears the age warning, because it answers it.
+
+| Reading | Watch | Load test it |
+|---|---|---|
+| Capacity | under 14.5 Ah | under 13 Ah |
+| Resistance | over 18 mΩ | over 22 mΩ |
+| Health | under 85 % | under 70 % |
+
+**Wrong battery check**
+
+Each battery reads a fairly steady resistance at the start of a charge. Once a battery has three readings, its usual value is the middle of its last six. When a bay reads 8 mΩ and 40 percent or more away from the usual value of the battery set to that bay, the Rack screen asks "Is that really 26-B in bay 10?". If a battery out of the rack fits the reading, within 4 mΩ or 20 percent, it is offered as the likely one; "It's that one" changes the bay to it. "It's 26-B" keeps the bay as it is and quiets the warning for that reading. The hover card says the same. A big change can also be a loose lead or a battery wearing out, so check before swapping.
+
 **Health signals**
 
 The Batteries screen flags a battery when its logs show one of these. They are hints. The monitor never loads a battery, so the load tester still decides.
@@ -467,7 +523,8 @@ The Batteries screen flags a battery when its logs show one of these. They are h
 | Resting voltage is falling | Latest resting voltage is 0.15 V or more under its early sessions |
 | Not reaching full | Charged two hours or more without finishing |
 | Resistance is rising | Latest readings are 25 percent and 4 milliohms or more above its early ones |
-| Getting old | Three or more years in service |
+| Getting old | Three or more years in service, unless a good load test in the last six months says otherwise |
+| Load test came in low | The latest load test, from the last year, is under the limits in Load tests above |
 
 **Command-line tool**
 
@@ -608,7 +665,7 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | `firmware/test/` | PC-side firmware tests and the simulated rack |
 | `desktop/` | Desktop app |
 | `desktop/src/lib/` | Serial protocol, link, app state, health signals, demo rack, event data (Match13, The Blue Alliance, Nexus), battery planning, match log, streams |
-| `desktop/src/views/` | The screens, the match plan mode, TV mode, and the season report |
+| `desktop/src/views/` | The screens, the match plan mode, TV mode, battery cards, and the season report |
 | `desktop/src/components/` | Shared pieces: lightbars, charts, event setup, the hover details card, tables |
 | `desktop/electron/` | Desktop window, serial port picker, the Windows shortcut script, and the Match13, Blue Alliance and Nexus calls |
 | `desktop/assets/` | App icon |

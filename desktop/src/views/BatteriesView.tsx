@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChartPoint, ConfirmButton, formatWhen, Icon, LineChart, volts } from '../components/ui';
-import { Battery, batteryStats, LEVEL_LABEL, StoredSession } from '../lib/health';
+import { Battery, batteryStats, LEVEL_LABEL, LoadTest, StoredSession } from '../lib/health';
 import { describeState } from '../lib/lights';
 import { bayOf, pit, PitState } from '../lib/pit';
 import { NUM_BAYS } from '../lib/protocol';
@@ -15,6 +15,67 @@ function points(sessions: StoredSession[], pick: (s: StoredSession) => number): 
     .map(({ s, k }) => ({ x: timed ? new Date(s.end).getTime() : k, y: pick(s), label: formatWhen(s.end) }));
 }
 
+
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const num = (v: string) => (v.trim() === '' || Number.isNaN(Number(v)) ? null : Number(v));
+
+/** Load tester results, typed in by hand. They count toward strength, the planner and the cards. */
+function LoadTests({ battery }: { battery: Battery }) {
+  const [date, setDate] = useState(today);
+  const [ah, setAh] = useState('');
+  const [ir, setIr] = useState('');
+  const [health, setHealth] = useState('');
+  const [note, setNote] = useState('');
+  const tests = [...(battery.tests ?? [])].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const reading = { ah: num(ah), ir: num(ir), health: num(health) };
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(date) && (reading.ah !== null || reading.ir !== null || reading.health !== null);
+
+  const add = () => {
+    if (!ok) return;
+    const t: LoadTest = { date, ...reading, note: note.trim() };
+    pit.updateBattery(battery.id, { tests: [...(battery.tests ?? []), t] });
+    setAh(''); setIr(''); setHealth(''); setNote('');
+  };
+  const remove = (t: LoadTest) => pit.updateBattery(battery.id, { tests: (battery.tests ?? []).filter((x) => x !== t) });
+
+  return (
+    <div className="card pad stack">
+      <div className="card-head" style={{ padding: 0 }}><h2>Load tests</h2></div>
+      <div className="muted" style={{ fontSize: 12 }}>
+        Type in a load tester's results. Fill in whatever your tester gives: capacity from a capacity tester, resistance or health from a Battery Beak style tester.
+        The latest test counts toward strength, the match planner and the battery's card.
+      </div>
+      <div className="lt-form">
+        <label className="field"><span>Date</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+        <label className="field"><span>Capacity, Ah</span><input className="input num" inputMode="decimal" value={ah} placeholder="15.2" onChange={(e) => setAh(e.target.value)} /></label>
+        <label className="field"><span>Resistance, mΩ</span><input className="input num" inputMode="decimal" value={ir} placeholder="14" onChange={(e) => setIr(e.target.value)} /></label>
+        <label className="field"><span>Health, %</span><input className="input num" inputMode="decimal" value={health} placeholder="95" onChange={(e) => setHealth(e.target.value)} /></label>
+        <label className="field lt-note"><span>Test note</span><input className="input" value={note} placeholder="Tester, load, anything odd" onChange={(e) => setNote(e.target.value)} /></label>
+        <button type="button" className="btn primary" disabled={!ok} onClick={add}>Add test</button>
+      </div>
+      {tests.length > 0 && (
+        <div className="table-wrap"><table className="t lt-table">
+          <thead><tr><th>Date</th><th>Capacity</th><th>Resistance</th><th>Health</th><th>Note</th><th /></tr></thead>
+          <tbody>
+            {tests.map((t, k) => (
+              <tr key={`${t.date}-${k}`}>
+                <td>{t.date}</td>
+                <td className="num">{t.ah !== null ? `${t.ah} Ah` : '–'}</td>
+                <td className="num">{t.ir !== null ? `${t.ir} mΩ` : '–'}</td>
+                <td className="num">{t.health !== null ? `${t.health}%` : '–'}</td>
+                <td className="muted">{t.note}</td>
+                <td><button type="button" className="btn small quiet" aria-label={`Remove the test from ${t.date}`} onClick={() => remove(t)}>Remove</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+      )}
+    </div>
+  );
+}
 
 function Detail({ state, battery }: { state: PitState; battery: Battery }) {
   const stats = batteryStats(battery, state.sessions);
@@ -72,6 +133,8 @@ function Detail({ state, battery }: { state: PitState; battery: Battery }) {
         ))}
         <div className="faint" style={{ fontSize: 11, marginTop: 8 }}>From charge logs only. The monitor never loads a battery, so a load tester is still the real test.</div>
       </div>
+
+      <LoadTests battery={battery} />
 
       <div className="tiles">
         <div className="card tile"><div className="k">Charges logged</div><div className="v">{stats.charges}</div></div>

@@ -27,6 +27,9 @@ Start with [docs/HANDOFF.md](docs/HANDOFF.md). It covers how the system works, w
 - **Match Order.** A plain hand-built list by default. Or **Match plan** mode, which pulls forecasts from Match13 and puts the strongest batteries in the hardest matches, keeping time to recharge between uses.
 - **Live event data** from Match13 (forecasts, xP ratings), The Blue Alliance (times, results, rankings, streams) and Nexus (the live queue, announcements, parts requests). Any one works; all three is best.
 - **TV Mode.** A pit display modeled on [PitFUSION](https://github.com/mpking828/PitFUSION): queue countdown, next match with alliances, the battery to grab, bumper color, schedule, rankings, alerts, and the livestream or the rack front and center. 190 colors by default, resizable columns, and switches for win chance, forecasts and xP.
+- **Battery cards.** Every battery as a trading card: overall rating, tier, role, and eight stats from its logs, from Power to Clutch. A **season recap** with totals and awards, and **milestone** pop-ups for charge counts, firsts and new tiers. Nothing needs a battery to have run a match.
+- **Load tests.** Type in load tester results; they count toward strength, the planner and the cards, and flag weak batteries.
+- **Wrong battery check.** Each battery has a usual resistance. When a bay reads far from it, the app asks whether that is really the right battery, and suggests which one it might be.
 - **Charge used per match**, tied to the battery that ran each match.
 - **Season report** as a PDF, with a Keep / Watch / Load test verdict for every battery.
 - **Keeps going.** After a PC restart or with no internet, it picks the event back up from saved data, reconnects to the rack, and reopens where it was.

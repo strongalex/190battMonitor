@@ -7,17 +7,20 @@ import { MonitorView } from './views/MonitorView';
 import { OrderView } from './views/OrderView';
 import { RackView } from './views/RackView';
 import { TvView } from './views/TvView';
+import { CardsView } from './views/CardsView';
+import { MilestoneToasts } from './components/MilestoneToasts';
 import { ReportView } from './views/ReportView';
 import { planStore } from './lib/planStore';
 import { load, save } from './lib/storage';
 
-type Page = 'rack' | 'order' | 'batteries' | 'history' | 'monitor' | 'tv';
-const PAGE_IDS: Page[] = ['rack', 'order', 'batteries', 'history', 'monitor', 'tv'];
+type Page = 'rack' | 'order' | 'batteries' | 'cards' | 'history' | 'monitor' | 'tv';
+const PAGE_IDS: Page[] = ['rack', 'order', 'batteries', 'cards', 'history', 'monitor', 'tv'];
 
 const PAGES: { id: Page; label: string; icon: string }[] = [
   { id: 'rack', label: 'Rack', icon: 'rack' },
   { id: 'order', label: 'Match Order', icon: 'order' },
   { id: 'batteries', label: 'Batteries', icon: 'battery' },
+  { id: 'cards', label: 'Cards', icon: 'cards' },
   { id: 'history', label: 'History', icon: 'history' },
   { id: 'monitor', label: 'Monitor', icon: 'monitor' },
   { id: 'tv', label: 'TV Mode', icon: 'tv' },
@@ -116,6 +119,7 @@ export function App() {
           {page === 'rack' && (everConnected || state.conn !== 'off' ? <RackView state={state} /> : <Welcome />)}
           {page === 'order' && <OrderView state={state} />}
           {page === 'batteries' && <BatteriesView state={state} onReport={() => setReport(true)} />}
+          {page === 'cards' && <CardsView state={state} />}
           {page === 'history' && <HistoryView state={state} notify={setNote} />}
           {page === 'monitor' && <MonitorView state={state} />}
         </div>
@@ -147,6 +151,8 @@ export function App() {
           </div>
         </div>
       )}
+
+      <MilestoneToasts state={state} onOpen={() => setPage('cards')} />
 
       {(state.error || note) && (
         <div className={`toast${state.error ? '' : ' good'}`} role="status">

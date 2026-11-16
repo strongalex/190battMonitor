@@ -1,14 +1,16 @@
 import { CSSProperties, ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { barPixels, BarInput } from '../lib/lights';
+import { barPixels, BarInput, Pixel } from '../lib/lights';
 import { BayView, nextBay, PitState } from '../lib/pit';
 
 // ---------- icons ----------
 const PATHS: Record<string, ReactNode> = {
   rack: <><rect x="2.5" y="2.5" width="3.4" height="11" rx="1" /><rect x="6.3" y="2.5" width="3.4" height="11" rx="1" /><rect x="10.1" y="2.5" width="3.4" height="11" rx="1" /></>,
   order: <><path d="M6.5 4h7M6.5 8h7M6.5 12h7" /><path d="M2.4 3.2l.9-.5v3M2.3 10.6c.2-.6 1.6-.7 1.6.2 0 .7-1.5 1.2-1.7 2.1h1.8" /></>,
+  cards: <><rect x="4.5" y="2" width="8.5" height="12" rx="1.4" /><path d="M3 4.2 2.3 4.5a1 1 0 0 0-.5 1.3l3 7.4" /><path d="M8.7 6.2l.8 1.6 1.7.2-1.3 1.2.4 1.7-1.6-.9-1.5.9.3-1.7L6.2 8l1.7-.2z" /></>,
   battery: <><rect x="2" y="5" width="10.5" height="6" rx="1.6" /><path d="M14 7.2v1.6" /><path d="M4.5 7.2v1.6M6.8 7.2v1.6" /></>,
   history: <><circle cx="8" cy="8" r="5.6" /><path d="M8 4.8V8l2.2 1.4" /></>,
   monitor: <><rect x="2.2" y="3" width="11.6" height="7.6" rx="1.4" /><path d="M5.6 13.2h4.8M8 10.8v2.2" /></>,
+  alert: <><path d="M8 2.2 14.2 13H1.8z" /><path d="M8 6.3v3.2M8 11.3h.01" /></>,
   plus: <path d="M8 3.2v9.6M3.2 8h9.6" />,
   close: <path d="M4 4l8 8M12 4l-8 8" />,
   up: <path d="M4 9.5L8 5.5l4 4" />,
@@ -30,12 +32,17 @@ export function Icon({ name, size = 16 }: { name: string; size?: number }) {
 }
 
 // ---------- lightbar ----------
-export function LedBar({ input, small, big }: { input: BarInput; small?: boolean; big?: boolean }) {
-  const px = barPixels(input);
+/** One lightbar. `pixels` draws a fixed pattern instead of a bay's state, for the light key. */
+export function LedBar({ input, pixels, dim, small, big }: { input?: BarInput; pixels?: Pixel[]; dim?: boolean; small?: boolean; big?: boolean }) {
+  const px = pixels ?? (input ? barPixels(input) : barPixels({ state: null, pct: 0, q: '-', orderOn: false, mark: 0, identify: false }));
   return (
-    <div className={`ledbar${small ? ' small' : ''}${big ? ' big' : ''}${input.alert ? ' alert' : ''}`} aria-hidden="true">
+    <div className={`ledbar${small ? ' small' : ''}${big ? ' big' : ''}${input?.alert ? ' alert' : ''}${dim ? ' dim' : ''}`} aria-hidden="true">
       {px.map((p, k) => (
-        <span key={k} className={`led${p.color ? ' lit' : ''}${p.anim ? ' ' + p.anim : ''}`} style={p.color ? ({ '--c': p.color } as CSSProperties) : undefined} />
+        <span
+          key={k}
+          className={`led${p.color ? ' lit' : ''}${p.anim ? ' ' + p.anim : ''}`}
+          style={p.color ? ({ '--c': p.color, ...(p.delay ? { animationDelay: `${p.delay}s` } : {}) } as CSSProperties) : undefined}
+        />
       ))}
     </div>
   );
