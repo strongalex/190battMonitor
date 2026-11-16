@@ -6,6 +6,7 @@ import { BayView, nextBay, PitState } from '../lib/pit';
 const PATHS: Record<string, ReactNode> = {
   rack: <><rect x="2.5" y="2.5" width="3.4" height="11" rx="1" /><rect x="6.3" y="2.5" width="3.4" height="11" rx="1" /><rect x="10.1" y="2.5" width="3.4" height="11" rx="1" /></>,
   order: <><path d="M6.5 4h7M6.5 8h7M6.5 12h7" /><path d="M2.4 3.2l.9-.5v3M2.3 10.6c.2-.6 1.6-.7 1.6.2 0 .7-1.5 1.2-1.7 2.1h1.8" /></>,
+  cards: <><rect x="4.5" y="2" width="8.5" height="12" rx="1.4" /><path d="M3 4.2 2.3 4.5a1 1 0 0 0-.5 1.3l3 7.4" /><path d="M8.7 6.2l.8 1.6 1.7.2-1.3 1.2.4 1.7-1.6-.9-1.5.9.3-1.7L6.2 8l1.7-.2z" /></>,
   battery: <><rect x="2" y="5" width="10.5" height="6" rx="1.6" /><path d="M14 7.2v1.6" /><path d="M4.5 7.2v1.6M6.8 7.2v1.6" /></>,
   history: <><circle cx="8" cy="8" r="5.6" /><path d="M8 4.8V8l2.2 1.4" /></>,
   monitor: <><rect x="2.2" y="3" width="11.6" height="7.6" rx="1.4" /><path d="M5.6 13.2h4.8M8 10.8v2.2" /></>,

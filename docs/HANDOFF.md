@@ -329,8 +329,9 @@ To try it with nothing plugged in, press "Try the demo rack". The demo runs sixt
 | Rack | The 15 bays as they sit on the rack, with the same lights. Hover a bay for the battery's details: live readings, health and strength, history, and the match it is down for. Click a bay to choose its battery, see live voltage and current, blink its bar, or set a mark light. |
 | Match Order | Two modes, plus the cart backups. **List**, the default: build the order for the day by hand, drag to reorder, mark batteries used, or let the app suggest an order, and switch the order lights, skipping, and reuse on and off. **Match plan**: pull the event's matches from Match13 and plan which battery runs each of our matches, strongest batteries in the hardest matches. |
 | Batteries | The catalog. One entry per battery with name, year, notes, and where it is. Shows charge history, trends, resistance, the matches it ran, and warning signals for each. The season report starts here. |
+| Cards | Every battery as a trading card, with an overall rating, tier, role and eight stats. See Battery cards below. |
 | History | Every finished charge, and every match with the battery that ran it and the charge it used. Import SD card logs, export CSV, back up and restore. |
-| Monitor | Connection, brightness, clock, the event and its data keys, the rack effects (match alert, win celebration, quiet hours), a key to the lights, and a serial log. |
+| Monitor | Connection, brightness, clock, the event and its data keys, the rack effects (match alert, win celebration, quiet hours), a key to every light the rack can show (charging, top lights, whole-bar and whole-rack effects), and a serial log. |
 | TV Mode | A pit display for a TV or the laptop, as its own tab, modeled on PitFUSION. "Full screen" in its footer fills the screen with it. |
 
 **Who keeps what**
@@ -456,6 +457,28 @@ Drag the dividers between the columns to resize them; each layout remembers its 
 **Season report**
 
 Batteries, Season report. A summary page with every battery's charges, charge put in, charge used per match, resting voltage and resistance trends, health and a verdict (Keep, Watch, Load test, Retire?), then a page per battery with its signals and trend charts. Save as PDF or print it. The verdicts come from the charge logs only; confirm with a load tester before retiring anything.
+
+**Battery cards**
+
+The Cards screen shows every battery as a trading card, for fun and for a quick read on who is strong. Each card has:
+
+- an overall rating, the same strength score the match planner uses;
+- a tier from it: Diamond 85 and up, Gold 72, Silver 55, Bronze below;
+- a role: ACE for our three strongest (not counting backups), BKP for a cart backup, VET for three seasons or more, RKE for no history yet, STR otherwise, RET for retired;
+- lifetime charge put in, matches run and wins.
+
+Click a card for its stat sheet: where it is in the rack and its health, plus eight stats, each a bar of eight like a lightbar. A stat stays empty until there is data for it. "Blink its bay" finds it in the rack.
+
+| Stat | From | Empty bar to full bar |
+|---|---|---|
+| Power | Resting voltage, last three | 12.6 V to 13.3 V |
+| Punch | Resistance at charge start, last three | 30 to 8 mΩ |
+| Stamina | Voltage when it comes back, last three | 11.4 V to 12.6 V |
+| Recharge | Time to full, last five | 240 to 60 minutes |
+| Reliability | Charges that reached full | share of all charges, two or more |
+| Experience | Charges logged | 0 to 60 |
+| Clutch | Wins in the matches it ran | win rate |
+| Youth | Seasons in service | 4 to 0 |
 
 **Health signals**
 
@@ -608,7 +631,7 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | `firmware/test/` | PC-side firmware tests and the simulated rack |
 | `desktop/` | Desktop app |
 | `desktop/src/lib/` | Serial protocol, link, app state, health signals, demo rack, event data (Match13, The Blue Alliance, Nexus), battery planning, match log, streams |
-| `desktop/src/views/` | The screens, the match plan mode, TV mode, and the season report |
+| `desktop/src/views/` | The screens, the match plan mode, TV mode, battery cards, and the season report |
 | `desktop/src/components/` | Shared pieces: lightbars, charts, event setup, the hover details card, tables |
 | `desktop/electron/` | Desktop window, serial port picker, the Windows shortcut script, and the Match13, Blue Alliance and Nexus calls |
 | `desktop/assets/` | App icon |
