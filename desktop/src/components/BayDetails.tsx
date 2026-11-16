@@ -6,6 +6,7 @@ import { batteryStats, LEVEL_LABEL } from '../lib/health';
 import { describeState, duration } from '../lib/lights';
 import { batteryIn, PitState } from '../lib/pit';
 import { batteryStrength } from '../lib/plan';
+import { findMismatches } from '../lib/fingerprint';
 import { eventFor, planStore } from '../lib/planStore';
 import { formatWhen, volts } from './ui';
 
@@ -58,6 +59,7 @@ export function BayDetails({ state, bay }: { state: PitState; bay: number }) {
 
   const stats = battery ? batteryStats(battery, state.sessions) : null;
   const strength = battery ? batteryStrength(battery, state.sessions) : null;
+  const mismatch = present && battery ? findMismatches([{ bay, batt: battery.id, ir: v.ir }], state.catalog, state.sessions)[0] ?? null : null;
 
   // the next match this battery is down for, if anything says so
   const info = eventFor(plan);
@@ -72,6 +74,7 @@ export function BayDetails({ state, bay }: { state: PitState; bay: number }) {
         {backup && <span className="chip">Cart backup</span>}
       </div>
       <div className="bay-card-state"><span className={`dot tone-${text.tone}`} />{text.label}</div>
+      {mismatch && <div className="bay-card-signal">Reads {mismatch.ir} mΩ, but {mismatch.battery.name} usually reads about {mismatch.expected}. Check it is the right battery.</div>}
 
       {present && (
         <div className="bay-card-grid">

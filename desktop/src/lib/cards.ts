@@ -1,7 +1,7 @@
 // Trading card stats for each battery. Every stat is read from the charge
 // logs and the matches the battery ran, scaled to a bar of eight, the same
 // as a lightbar. A stat with too little data to say anything stays empty.
-import { Battery, batteryStats, BatteryStats, StoredSession } from './health';
+import { Battery, batteryStats, BatteryStats, StoredSession, testAgeDays } from './health';
 import type { MatchRun } from './matchLog';
 import { batteryStrength, Strength } from './plan';
 
@@ -73,17 +73,23 @@ export function cardStats(b: Battery, sessions: StoredSession[], runs: MatchRun[
   const known = mine.map((r) => won(r.key)).filter((w): w is boolean => w !== null);
   const age = b.year ? Math.max(0, thisYear - b.year) : null;
 
+  const test = stats.lastTest && stats.lastTest.ah !== null && testAgeDays(stats.lastTest) <= 365 ? stats.lastTest : null;
   const restV = rests.length ? mean(rests) : null;
   const ir = irs.length ? mean(irs) : null;
   const back = backs.length ? mean(backs) : null;
   const full = toFull.length ? mean(toFull) : null;
 
   return [
-    {
+    test ? {
+      id: 'power', label: 'Power',
+      value: scale(test.ah!, 12, 17),
+      text: `Load tested at ${test.ah} Ah`,
+      about: 'Capacity from its latest load test. The real measure, so it is used over resting voltage when there is one.',
+    } : {
       id: 'power', label: 'Power',
       value: restV === null ? null : scale(restV, 12.6, 13.3),
       text: restV === null ? 'No resting voltage yet' : `Rests at ${restV.toFixed(2)} V`,
-      about: 'Resting voltage an hour after full. Higher holds up better under load.',
+      about: 'Resting voltage an hour after full. Higher holds up better under load. A load test with a capacity replaces it.',
     },
     {
       id: 'punch', label: 'Punch',
@@ -119,7 +125,7 @@ export function cardStats(b: Battery, sessions: StoredSession[], runs: MatchRun[
       id: 'clutch', label: 'Clutch',
       value: known.length ? known.filter(Boolean).length / known.length : null,
       text: known.length ? `Won ${known.filter(Boolean).length} of ${known.length} matches it ran` : 'No matches tied to it yet',
-      about: 'Win rate in the matches it powered. For fun: the drive team gets the credit.',
+      about: 'Win rate in the matches it powered. Stays empty for a battery that sat out, and never counts against it. For fun: the drive team gets the credit.',
     },
     {
       id: 'youth', label: 'Youth',

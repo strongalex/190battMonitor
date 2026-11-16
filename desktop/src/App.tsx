@@ -8,6 +8,7 @@ import { OrderView } from './views/OrderView';
 import { RackView } from './views/RackView';
 import { TvView } from './views/TvView';
 import { CardsView } from './views/CardsView';
+import { MilestoneToasts } from './components/MilestoneToasts';
 import { ReportView } from './views/ReportView';
 import { planStore } from './lib/planStore';
 import { load, save } from './lib/storage';
@@ -150,6 +151,8 @@ export function App() {
           </div>
         </div>
       )}
+
+      <MilestoneToasts state={state} onOpen={() => setPage('cards')} />
 
       {(state.error || note) && (
         <div className={`toast${state.error ? '' : ' good'}`} role="status">

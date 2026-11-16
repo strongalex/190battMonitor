@@ -10,6 +10,7 @@ const PATHS: Record<string, ReactNode> = {
   battery: <><rect x="2" y="5" width="10.5" height="6" rx="1.6" /><path d="M14 7.2v1.6" /><path d="M4.5 7.2v1.6M6.8 7.2v1.6" /></>,
   history: <><circle cx="8" cy="8" r="5.6" /><path d="M8 4.8V8l2.2 1.4" /></>,
   monitor: <><rect x="2.2" y="3" width="11.6" height="7.6" rx="1.4" /><path d="M5.6 13.2h4.8M8 10.8v2.2" /></>,
+  alert: <><path d="M8 2.2 14.2 13H1.8z" /><path d="M8 6.3v3.2M8 11.3h.01" /></>,
   plus: <path d="M8 3.2v9.6M3.2 8h9.6" />,
   close: <path d="M4 4l8 8M12 4l-8 8" />,
   up: <path d="M4 9.5L8 5.5l4 4" />,

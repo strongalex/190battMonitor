@@ -4,6 +4,8 @@ import { BayDetails, HoverCard } from '../components/BayDetails';
 import { describeState, duration } from '../lib/lights';
 import { batteryIn, batteryLabel, bayOf, nextBay, pit, PitState } from '../lib/pit';
 import { MARK_COLORS, NUM_BAYS } from '../lib/protocol';
+import { Mismatch, mismatchKey, rackMismatches } from '../lib/fingerprint';
+import { load, save } from '../lib/storage';
 
 function queueChip(state: PitState, bay: number) {
   const view = state.bays[bay - 1];
@@ -173,6 +175,13 @@ export function RackView({ state }: { state: PitState }) {
   const orderOn = (state.order.flags & 1) === 1 && state.order.items.length > 0;
   const nextView = next ? views[next - 1] : null;
   const left = state.order.items.filter((i) => !i.used).length;
+  const [okd, setOkd] = useState<string[]>(() => load<string[]>('pit190.irOk', []));
+  const mismatches = rackMismatches(state).filter((m) => !okd.includes(mismatchKey(m)));
+  const confirm = (m: Mismatch) => {
+    const list = [...okd, mismatchKey(m)].slice(-50);
+    setOkd(list);
+    save('pit190.irOk', list);
+  };
 
   return (
     <>
@@ -190,6 +199,24 @@ export function RackView({ state }: { state: PitState }) {
           <span className="chip"><span className="dot tone-empty" />{count(['EMPTY'])} empty</span>
         </div>
       </div>
+
+      {mismatches.map((m) => (
+        <div className="card banner mismatch" key={mismatchKey(m)} role="alert">
+          <Icon name="alert" />
+          <div>
+            <div className="big">Is that really {m.battery.name} in bay {m.bay}?</div>
+            <div className="muted">
+              It read {m.ir} mΩ when it started charging, and {m.battery.name} usually reads about {m.expected}.
+              {m.likely ? ` That fits ${m.likely.name} better.` : ' It may be another battery, a loose connection, or a battery wearing out.'}
+            </div>
+          </div>
+          <span style={{ flex: 1 }} />
+          {m.likely && state.conn === 'on' && (
+            <button type="button" className="btn" onClick={() => void pit.assign(m.bay, m.likely!.id)}>It's {m.likely.name}</button>
+          )}
+          <button type="button" className="btn" onClick={() => confirm(m)}>It's {m.battery.name}</button>
+        </div>
+      ))}
 
       {orderOn && (
         <div className="card banner">

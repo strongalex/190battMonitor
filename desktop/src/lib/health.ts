@@ -10,6 +10,38 @@ export interface Battery {
   notes: string;
   retired: boolean;
   created: string;
+  tests?: LoadTest[];
+}
+
+/** A load tester result typed in by hand. Any of the three readings can be left out. */
+export interface LoadTest {
+  date: string;          // YYYY-MM-DD
+  ah: number | null;     // capacity, from a capacity tester such as a CBA
+  ir: number | null;     // milliohms, from a resistance tester such as a Battery Beak
+  health: number | null; // percent, as some testers report it
+  note: string;
+}
+
+/** The most recent load test, if any. */
+export function latestTest(b: Battery): LoadTest | null {
+  const t = [...(b.tests ?? [])].sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+  return t[t.length - 1] ?? null;
+}
+
+/** Days since a load test, from its date. */
+export function testAgeDays(t: LoadTest, now = Date.now()): number {
+  return Math.max(0, (now - new Date(`${t.date}T12:00:00`).getTime()) / 86400000);
+}
+
+/** How a load test rates: each reading that is there, 0 poor to 1 strong, averaged. Null with no readings. */
+export function testScore(t: LoadTest): number | null {
+  const c = (x: number) => Math.min(1, Math.max(0, x));
+  const parts = [
+    t.ah !== null ? c((t.ah - 12) / (17 - 12)) : null,
+    t.ir !== null ? c((25 - t.ir) / (25 - 11)) : null,
+    t.health !== null ? c((t.health - 60) / 40) : null,
+  ].filter((x): x is number => x !== null);
+  return parts.length ? parts.reduce((a, b) => a + b, 0) / parts.length : null;
 }
 
 export interface StoredSession extends SessionRecord {
@@ -33,6 +65,7 @@ export interface BatteryStats {
   lastReturnV: number | null;
   lastRestV: number | null;
   lastIr: number | null;     // milliohms at the start of the last charge
+  lastTest: LoadTest | null;
   signals: Signal[];
   level: Level;
 }
@@ -102,7 +135,26 @@ export function batteryStats(battery: Battery, all: StoredSession[], thisYear = 
     });
   }
 
-  if (battery.year && thisYear - battery.year >= 3) {
+  // a load test, when there is one, is the best evidence there is
+  const test = latestTest(battery);
+  const testFresh = test !== null && testAgeDays(test) <= 365;
+  if (test && testFresh) {
+    const checks = [
+      { v: test.ah, bad: (x: number) => x < 14.5, worse: (x: number) => x < 13, text: (x: number) => `${x} Ah capacity` },
+      { v: test.ir, bad: (x: number) => x > 18, worse: (x: number) => x > 22, text: (x: number) => `${x} mΩ resistance` },
+      { v: test.health, bad: (x: number) => x < 85, worse: (x: number) => x < 70, text: (x: number) => `${x}% health` },
+    ].filter((c): c is typeof c & { v: number } => c.v !== null && c.bad(c.v));
+    if (checks.length) {
+      signals.push({
+        level: checks.some((c) => c.worse(c.v)) ? 'check' : 'watch',
+        title: 'Load test came in low',
+        detail: `Tested ${test.date}: ${checks.map((c) => c.text(c.v)).join(', ')}.`,
+      });
+    }
+  }
+  const testedWell = testFresh && test !== null && (testScore(test) ?? 0) >= 0.6 && testAgeDays(test) <= 180;
+
+  if (battery.year && thisYear - battery.year >= 3 && !testedWell) {
     signals.push({
       level: 'watch',
       title: 'Getting old',
@@ -122,6 +174,7 @@ export function batteryStats(battery: Battery, all: StoredSession[], thisYear = 
     lastReturnV: returns.length ? returns[returns.length - 1] : null,
     lastRestV: rests.length ? rests[rests.length - 1] : null,
     lastIr: irs.length ? irs[irs.length - 1] : null,
+    lastTest: test,
     signals,
     level,
   };

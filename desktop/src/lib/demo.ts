@@ -26,7 +26,8 @@ export function seedDemo(sim: SimRack, makeLibrary: boolean): { catalog: Battery
   // batteries 1 to 12 sit in bays 1 to 12, 13 and 14 are out of the rack
   for (let bay = 1; bay <= 12; bay++) sim.batt[bay - 1] = bay;
 
-  sim.bays.forEach((b, k) => (b.irOhm = 0.016 + ((k * 7) % 9) * 0.0015));
+  // each battery reads about what its history says, so the wrong-battery check stays quiet
+  sim.bays.forEach((b, k) => (b.irOhm = 0.0165 + (((k + 1) * 7) % 9) * 0.0015));
   sim.bays[11].irOhm = 0.034;
   sim.plug(1, 12.9, 0);
   sim.plug(2, 12.9, 0);

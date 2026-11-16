@@ -2,11 +2,14 @@
 // eight stats read from the logs. Click a card for the full stat sheet.
 import { PointerEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import { barInput, LedBar, Switch } from '../components/ui';
-import { BatteryCard, buildCards, CardStat, ROLE_LABEL, segments, SEGMENTS, TIER_LABEL } from '../lib/cards';
+import { BatteryCard, CardStat, ROLE_LABEL, segments, SEGMENTS, TIER_LABEL } from '../lib/cards';
+import { deckFor } from '../lib/deck';
+import { milestonesFor } from '../lib/milestones';
+import { buildRecap, recapYears } from '../lib/recap';
 import { LEVEL_LABEL } from '../lib/health';
 import { describeState } from '../lib/lights';
 import { bayOf, pit, PitState } from '../lib/pit';
-import { eventFor, planStore, runsFor, usePlan } from '../lib/planStore';
+import { eventFor, planStore, usePlan } from '../lib/planStore';
 import { load, save } from '../lib/storage';
 import '../cards.css';
 
@@ -160,6 +163,12 @@ function CardDetail({ card, state, onClose }: { card: BatteryCard; state: PitSta
             {card.stat.map((s) => <StatRow key={s.id} s={s} />)}
           </div>
 
+          {milestonesFor(card).length > 0 && (
+            <div className="tc-signals" aria-label="Milestones">
+              {milestonesFor(card).map((m) => <span key={m.id} className="tc-signal milestone" title={m.detail}>★ {m.title}</span>)}
+            </div>
+          )}
+
           {card.stats.signals.length > 0 && (
             <div className="tc-signals">
               {card.stats.signals.map((s) => <span key={s.title} className={`tc-signal ${s.level}`} title={s.detail}>{s.title}</span>)}
@@ -176,20 +185,72 @@ function CardDetail({ card, state, onClose }: { card: BatteryCard; state: PitSta
   );
 }
 
+function Recap({ state }: { state: PitState }) {
+  const plan = usePlan();
+  const years = recapYears(state.sessions);
+  const [year, setYear] = useState(years[0]);
+  const [open, setOpen] = useState<number | null>(null);
+  const recap = useMemo(() => {
+    const { runs, won } = deckFor(plan, state);
+    return buildRecap(year, state.catalog, state.sessions, runs, won, plan.settings.backups);
+  }, [year, state, plan]);
+  const current = recap.awards.find((a) => a.card.battery.id === open)?.card ?? null;
+
+  const totals: { k: string; v: string; show: boolean }[] = [
+    { k: 'Charges', v: String(recap.charges), show: true },
+    { k: 'Amp hours in', v: recap.ah.toFixed(0), show: true },
+    { k: 'Hours on charge', v: recap.hours.toFixed(0), show: true },
+    { k: 'Batteries used', v: String(recap.batteries), show: true },
+    { k: 'Busiest bay', v: recap.busiestBay ? `${recap.busiestBay.bay}` : '–', show: !!recap.busiestBay },
+    { k: 'Matches tracked', v: String(recap.matches), show: recap.matches > 0 },
+    { k: 'Wins', v: String(recap.wins), show: recap.matches > 0 },
+  ];
+
+  return (
+    <div className="rc">
+      <div className="rc-hero">
+        <div>
+          <div className="rc-kicker">Team 190 battery rack</div>
+          <h2>{year} Season Recap</h2>
+        </div>
+        <select className="select rc-year" value={year} onChange={(e) => setYear(parseInt(e.target.value, 10))} aria-label="Season">
+          {years.map((y) => <option key={y} value={y}>{y}</option>)}
+        </select>
+      </div>
+      {recap.charges === 0 ? (
+        <div className="rc-empty">No charges logged in {year} yet. The recap fills in as the rack logs charges.</div>
+      ) : (
+        <>
+          <div className="rc-totals">
+            {totals.filter((t) => t.show).map((t) => <div key={t.k}><b>{t.v}</b><span>{t.k}</span></div>)}
+          </div>
+          {recap.busiestBay && <div className="rc-line">Bay {recap.busiestBay.bay} was the hardest-working bay, with {recap.busiestBay.charges} charges.</div>}
+          <div className="rc-awards">
+            {recap.awards.map((a) => (
+              <div key={a.id} className="rc-award">
+                <div className="rc-award-title">{a.title}</div>
+                <TradingCard card={a.card} onOpen={() => setOpen(a.card.battery.id)} />
+                <div className="rc-award-stat">{a.stat}</div>
+                <div className="rc-award-about">{a.about}</div>
+              </div>
+            ))}
+          </div>
+          <div className="rc-foot">Match awards appear only when matches are tied to batteries. A battery that sat out is never marked down for it.</div>
+        </>
+      )}
+      {current && <CardDetail card={current} state={state} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
 export function CardsView({ state }: { state: PitState }) {
   const plan = usePlan();
   const [open, setOpen] = useState<number | null>(null);
   const [retired, setRetired] = useState(() => load<boolean>('pit190.cardsRetired', false));
+  const [tab, setTabState] = useState<'gallery' | 'recap'>(() => (load<string>('pit190.cardsTab', 'gallery') === 'recap' ? 'recap' : 'gallery'));
+  const setTab = (t: 'gallery' | 'recap') => { setTabState(t); save('pit190.cardsTab', t); };
 
-  const cards = useMemo(() => {
-    const info = eventFor(plan);
-    const won = (key: string) => {
-      const m = info?.matches.find((x) => x.key === key);
-      if (!m || !m.played || !m.winner || !m.ours) return null;
-      return m.winner === m.ours;
-    };
-    return buildCards(state.catalog, state.sessions, runsFor(plan, state), won, plan.settings.backups);
-  }, [state, plan]);
+  const cards = useMemo(() => deckFor(plan, state).cards, [state, plan]);
 
   const shown = cards.filter((c) => retired || !c.battery.retired);
   const current = cards.find((c) => c.battery.id === open) ?? null;
@@ -203,12 +264,20 @@ export function CardsView({ state }: { state: PitState }) {
           <div className="sub">Every battery as a trading card, rated from its charge logs and the matches it ran. Click one for its stats.</div>
         </div>
         <div className="head-actions">
-          <span className="muted">Show retired</span>
-          <Switch on={retired} onChange={(v) => { setRetired(v); save('pit190.cardsRetired', v); }} label="Show retired batteries" />
+          {tab === 'gallery' && (
+            <>
+              <span className="muted">Show retired</span>
+              <Switch on={retired} onChange={(v) => { setRetired(v); save('pit190.cardsRetired', v); }} label="Show retired batteries" />
+            </>
+          )}
+          <div className="segmented" role="radiogroup" aria-label="Cards or season recap">
+            <button type="button" role="radio" aria-checked={tab === 'gallery'} className={tab === 'gallery' ? 'on' : ''} onClick={() => setTab('gallery')}>Cards</button>
+            <button type="button" role="radio" aria-checked={tab === 'recap'} className={tab === 'recap' ? 'on' : ''} onClick={() => setTab('recap')}>Season recap</button>
+          </div>
         </div>
       </div>
 
-      {shown.length === 0 ? (
+      {tab === 'recap' ? <Recap state={state} /> : shown.length === 0 ? (
         <div className="card pad empty-note">No batteries yet. Add them on the Batteries screen and each gets a card.</div>
       ) : (
         <>
@@ -224,7 +293,7 @@ export function CardsView({ state }: { state: PitState }) {
         </>
       )}
 
-      {current && <CardDetail card={current} state={state} onClose={() => setOpen(null)} />}
+      {tab === 'gallery' && current && <CardDetail card={current} state={state} onClose={() => setOpen(null)} />}
     </>
   );
 }

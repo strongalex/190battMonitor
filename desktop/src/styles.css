@@ -491,3 +491,10 @@ a:hover { text-decoration: underline; }
 .bay-card-signal::before { content: '• '; }
 .bay-card-notes { font-size: 12px; color: var(--text-2); font-style: italic; }
 .bay-card-alert { font-weight: 700; color: var(--accent); }
+
+/* ---------- load tests ---------- */
+.lt-form { display: grid; grid-template-columns: 150px repeat(3, minmax(90px, 1fr)) minmax(140px, 2fr) auto; gap: 10px; align-items: end; }
+.lt-table { width: 100%; }
+@media (max-width: 1100px) { .lt-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lt-form .lt-note { grid-column: 1 / -1; } }
+.banner.mismatch { border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); }
+.banner.mismatch > svg { color: var(--warn); flex: none; }
