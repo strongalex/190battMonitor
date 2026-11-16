@@ -47,6 +47,7 @@ export interface OrderItem {
 
 export const FLAG_ORDER = 1;
 export const FLAG_RECYCLE = 2;
+export const FLAG_SKIP = 4;
 
 export type Message =
   | { kind: 'reading'; r: Reading }

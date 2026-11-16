@@ -25,6 +25,8 @@ interface SimBay {
   fulled: boolean;
   v0: number;
   restV: number;
+  left: boolean;      // pulled, waiting out the used grace period
+  outS: number;
 }
 
 const HOLD: Record<string, number> = { FULL: 10, IDLE: 30 };
@@ -77,7 +79,7 @@ export class SimRack implements Transport {
     for (let b = 0; b < NUM_BAYS; b++) {
       this.bays.push({
         present: false, charger: true, rest: 12.3, need: 0, since: 0, done: false, v: 0, i: 0,
-        state: 'EMPTY', pending: 'EMPTY', pendingFor: 0, pct: 0, ah: 0, chargeSec: 0, fullAt: 0, fulled: false, v0: 0, restV: 0,
+        state: 'EMPTY', pending: 'EMPTY', pendingFor: 0, pct: 0, ah: 0, chargeSec: 0, fullAt: 0, fulled: false, v0: 0, restV: 0, left: false, outS: 0,
       });
     }
   }
@@ -148,8 +150,23 @@ export class SimRack implements Transport {
     for (let b = 0; b < NUM_BAYS; b++) {
       this.stepBattery(this.bays[b], dt);
       this.stepFirmware(b, dt);
+      this.stepGrace(b, dt);
     }
     this.findNext();
+  }
+
+  // a pulled battery counts as used after a minute out of the rack
+  private stepGrace(b: number, dt: number) {
+    const s = this.bays[b];
+    if (!s.left) return;
+    s.outS += dt;
+    if (s.outS < 60) return;
+    s.left = false;
+    if (this.flags & 1 && this.rank[b] && !this.used[b]) {
+      this.used[b] = true;
+      this.findNext();
+      this.printOrder();
+    }
   }
 
   private stepBattery(s: SimBay, dt: number) {
@@ -209,12 +226,13 @@ export class SimRack implements Transport {
 
   private setState(b: number, st: BayState) {
     const s = this.bays[b];
+    const was = s.state;
     s.state = st;
+    s.left = false;
     if (st === 'EMPTY') {
-      if (this.flags & 1 && this.rank[b] && !this.used[b]) {
-        this.used[b] = true;
-        this.findNext();
-        this.printOrder();
+      if (was === 'CHARGING' || was === 'FULL' || was === 'IDLE') {
+        s.left = true;
+        s.outS = 0;
       }
       this.printReading('E', b);
       this.endSession(b);
@@ -248,16 +266,19 @@ export class SimRack implements Transport {
     this.emit(line);
   }
 
-  private findNext() {
-    let best = 255;
-    this.nextBay = 0;
+  private findNext(print = true) {
+    let best = 255, bestFull = 255, first = 0, firstFull = 0;
     for (let b = 0; b < NUM_BAYS; b++) {
       const r = this.rank[b];
-      if (r && r < best && !this.used[b] && this.bays[b].state !== 'EMPTY') {
-        best = r;
-        this.nextBay = b + 1;
-      }
+      const st = this.bays[b].state;
+      if (!r || this.used[b] || st === 'EMPTY' || st === 'FAULT') continue;
+      if (r < best) { best = r; first = b + 1; }
+      if (st === 'FULL' && r < bestFull) { bestFull = r; firstFull = b + 1; }
     }
+    const pick = this.flags & 4 && firstFull ? firstFull : first;
+    const moved = pick !== this.nextBay;
+    this.nextBay = pick;
+    if (moved && print && this.timer) this.printOrder(); // the firmware prints when the light moves
   }
 
   // ---------- output ----------
@@ -326,10 +347,11 @@ export class SimRack implements Transport {
         this.rank[bay - 1] = ++r;
         this.used[bay - 1] = m[2] === 'u';
       }
-      this.findNext();
+      this.findNext(false);
       this.printOrder();
     } else if (c === 'F') {
-      if (nums.length) this.flags = nums[0] & 3;
+      if (nums.length) this.flags = nums[0] & 7;
+      this.findNext(false);
       this.printOrder();
     } else if (c === 'C') {
       const [bay, color] = nums;

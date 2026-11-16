@@ -68,7 +68,9 @@ describe('demo rack', () => {
     await wait(30);
     sim.skip(70 * 60);
     sim.pull(2);
-    sim.skip(5);
+    sim.skip(30);
+    expect(lines.filter((l) => l.startsWith('# order')).at(-1)).toBe('# order,1,0,2,3'); // not used yet
+    sim.skip(35);
     await sim.write('H 0\n');
     await wait(30);
     await sim.close();
@@ -110,6 +112,15 @@ describe('Pit with the demo rack', () => {
     await pit.setOrder([{ bay: 4, used: false }, { bay: 1, used: true }]);
     expect(pit.state.order.items).toEqual([{ bay: 4, used: false }, { bay: 1, used: true }]);
     expect(pit.state.order.next).toBe(4);
+
+    // skip mode: bay 4 is full and first, then a charging bay goes first and is skipped
+    await pit.setOrder([{ bay: 5, used: false }, { bay: 4, used: false }]);
+    await pit.setOrderLights(true);
+    expect(pit.state.order.next).toBe(5);
+    await pit.setFlags(pit.state.order.flags | 4);
+    expect(pit.state.order.next).toBe(4);
+    await pit.setFlags(pit.state.order.flags & ~4);
+    await pit.setOrder([{ bay: 4, used: false }, { bay: 1, used: true }]);
 
     await pit.setOrderLights(false);
     expect(pit.state.order.flags & 1).toBe(0);

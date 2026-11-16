@@ -3,7 +3,7 @@ import { barInput, Icon, LedBar, Switch } from '../components/ui';
 import { batteryStats } from '../lib/health';
 import { describeState } from '../lib/lights';
 import { batteryIn, batteryLabel, nextBay, pit, PitState } from '../lib/pit';
-import { FLAG_ORDER, FLAG_RECYCLE, NUM_BAYS, OrderItem } from '../lib/protocol';
+import { FLAG_ORDER, FLAG_RECYCLE, FLAG_SKIP, NUM_BAYS, OrderItem } from '../lib/protocol';
 
 /** Rested, full batteries first, then whatever is closest to done. Suspect batteries go last. */
 function suggestOrder(state: PitState): OrderItem[] {
@@ -30,6 +30,8 @@ export function OrderView({ state }: { state: PitState }) {
   const [over, setOver] = useState<number | null>(null);
   const lightsOn = (state.order.flags & FLAG_ORDER) !== 0;
   const recycle = (state.order.flags & FLAG_RECYCLE) !== 0;
+  const skip = (state.order.flags & FLAG_SKIP) !== 0;
+  const setFlag = (flag: number, value: boolean) => void pit.setFlags(value ? state.order.flags | flag : state.order.flags & ~flag);
 
   const move = (from: number, to: number) => {
     if (from === to || to < 0 || to >= items.length) return;
@@ -49,7 +51,7 @@ export function OrderView({ state }: { state: PitState }) {
     const v = state.bays[item.bay - 1];
     if (item.used) return v && v.state !== 'EMPTY' ? `Used · ${describeState(v.state, v.pct, v.fullMin).label.toLowerCase()}` : 'Used · out of the rack';
     if (!v) return 'Waiting for data';
-    if (v.state === 'EMPTY') return 'Out of the rack';
+    if (v.state === 'EMPTY') return 'Out of the rack · counts as used after a minute';
     return describeState(v.state, v.pct, v.fullMin).label;
   };
 
@@ -121,11 +123,19 @@ export function OrderView({ state }: { state: PitState }) {
             </div>
             <div className="switch-row">
               <div className="text">
+                <div className="title">Skip batteries that are not full yet</div>
+                <div className="hint">{skip
+                  ? 'The light goes to the first full battery in the order. If none are full, it goes to the first one in the rack.'
+                  : 'The light follows the order exactly, even when that battery is still charging.'}</div>
+              </div>
+              <Switch label="Skip batteries that are not full yet" on={skip} disabled={!on} onChange={(v) => setFlag(FLAG_SKIP, v)} />
+            </div>
+            <div className="switch-row">
+              <div className="text">
                 <div className="title">Reuse batteries once they are full again</div>
                 <div className="hint">A used battery goes to the back of the line when it finishes charging.</div>
               </div>
-              <Switch label="Reuse batteries once they are full again" on={recycle} disabled={!on}
-                onChange={(v) => void pit.setFlags(v ? state.order.flags | FLAG_RECYCLE : state.order.flags & ~FLAG_RECYCLE)} />
+              <Switch label="Reuse batteries once they are full again" on={recycle} disabled={!on} onChange={(v) => setFlag(FLAG_RECYCLE, v)} />
             </div>
           </div>
 
@@ -156,11 +166,11 @@ export function OrderView({ state }: { state: PitState }) {
             <h2>What the top light means</h2>
             <div className="legend">
               <LedBar small input={{ state: 'FULL', pct: 100, q: 'N', orderOn: true, mark: 0, identify: false }} />
-              <div><div className="t">Light blue: use this one next</div><div className="d">It moves on by itself when the battery is pulled.</div></div>
+              <div><div className="t">Light blue: use this one next</div><div className="d">It moves on by itself as soon as the battery is pulled.</div></div>
               <LedBar small input={{ state: 'CHARGING', pct: 40, q: 'U', orderOn: true, mark: 0, identify: false }} />
-              <div><div className="t">Yellow: already used</div><div className="d">Stays on while it recharges, until you reset the order.</div></div>
+              <div><div className="t">Purple: already used</div><div className="d">A battery counts as used once it has been out for a minute, so reseating one does not count. Stays on while it recharges.</div></div>
               <LedBar small input={{ state: 'FULL', pct: 100, q: 'Q', orderOn: true, mark: 0, identify: false }} />
-              <div><div className="t">Dark: waiting its turn</div><div className="d">The order keeps working with this computer unplugged.</div></div>
+              <div><div className="t">Dark: waiting its turn</div><div className="d">Bars not in the order keep all eight lights for charging. The order keeps working with this computer unplugged.</div></div>
             </div>
           </div>
         </div>

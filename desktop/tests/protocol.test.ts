@@ -43,10 +43,13 @@ describe('parseLine against real firmware output', () => {
 
   it('reads the match order with used marks', () => {
     const orders = kinds('order');
+    // bay 1 was pulled long enough ago to count as used, bay 2 only just left
     expect(orders).toContainEqual({
       kind: 'order', flags: 1, next: 3,
-      items: [{ bay: 1, used: true }, { bay: 2, used: true }, { bay: 3, used: false }],
+      items: [{ bay: 1, used: true }, { bay: 2, used: false }, { bay: 3, used: false }],
     });
+    // the monitor reports each time the light blue moves
+    expect(orders.map((m) => (m.kind === 'order' ? m.next : -1))).toContain(2);
     expect(orders[0]).toEqual({ kind: 'order', flags: 0, next: 0, items: [] });
   });
 
