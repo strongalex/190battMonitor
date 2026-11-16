@@ -1,4 +1,4 @@
-// State for the Battery Plan screen: its settings, the event data from
+// State for Match Order's match plan mode: its settings, the event data from
 // Match13, and keeping the rack's match order in step with the plan.
 import { useSyncExternalStore } from 'react';
 import { fetchEventMatches, fetchTeamEvents, M13Bridge, M13EventMatches, M13Reply, SAMPLE_EVENT, sampleBridge } from './match13';
@@ -7,7 +7,10 @@ import { pit, PitState } from './pit';
 import { FLAG_ORDER } from './protocol';
 import { load, save } from './storage';
 
+export type OrderMode = 'list' | 'plan';
+
 export interface PlanState {
+  mode: OrderMode;              // 'list' is the plain hand-built order, the default
   settings: PlanSettings;
   keySaved: boolean | null;     // null until the desktop shell has answered
   busy: boolean;
@@ -31,6 +34,7 @@ export function planFor(plan: PlanState, state: PitState): Plan | null {
 
 class PlanStore {
   state: PlanState = {
+    mode: load<OrderMode>('pit190.orderMode', 'list') === 'plan' ? 'plan' : 'list',
     settings: { ...DEFAULT_SETTINGS, ...load<Partial<PlanSettings>>('pit190.plan', {}) },
     keySaved: null,
     busy: false,
@@ -91,6 +95,18 @@ class PlanStore {
   async removeKey() {
     await window.pitShell?.match13?.clearKey();
     this.set({ keySaved: false });
+  }
+
+  /** List mode leaves the rack's order alone; plan mode lets the planner run it. */
+  setMode(mode: OrderMode) {
+    save('pit190.orderMode', mode);
+    this.set({ mode });
+    if (mode === 'list') {
+      this.stopRefresh();
+    } else if (this.state.data) {
+      this.startRefresh();
+      void this.follow();
+    }
   }
 
   update(patch: Partial<PlanSettings>) {
@@ -159,7 +175,7 @@ class PlanStore {
   }
 
   private startRefresh() {
-    if (this.timer || this.state.sample) return;
+    if (this.timer || this.state.sample || this.state.mode !== 'plan') return;
     this.timer = setInterval(() => void this.load(), REFRESH_MS);
   }
 
@@ -171,14 +187,14 @@ class PlanStore {
   /** Send the plan's order to the rack and switch the order lights on. */
   async putOnRack() {
     const plan = planFor(this.state, pit.state);
-    if (!plan || pit.state.conn !== 'on') return;
+    if (this.state.mode !== 'plan' || !plan || pit.state.conn !== 'on') return;
     await pit.setOrder(plan.rack);
     if (!(pit.state.order.flags & FLAG_ORDER)) await pit.setOrderLights(true);
   }
 
   /** With "keep in step" on, send the order again whenever the plan changes it. */
   private async follow() {
-    if (!this.state.settings.follow || pit.state.conn !== 'on') return;
+    if (this.state.mode !== 'plan' || !this.state.settings.follow || pit.state.conn !== 'on') return;
     const plan = planFor(this.state, pit.state);
     if (!plan) return;
     const now = pit.state.order.items.map((i) => i.bay).join(',');

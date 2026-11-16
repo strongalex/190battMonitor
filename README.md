@@ -9,7 +9,7 @@ Start with [docs/HANDOFF.md](docs/HANDOFF.md). It covers how the system works, w
 | `docs/HANDOFF.md` | System guide and handoff notes |
 | `firmware/batt_monitor/` | Arduino Nano firmware. Site settings are in `config.h`. |
 | `firmware/test/` | Firmware tests that run on a PC against a simulated rack |
-| `desktop/` | Desktop app: live rack view, battery catalog, match order, Match13 battery plan, history |
+| `desktop/` | Desktop app: live rack view, battery catalog, match order (a plain list, or planned from Match13 forecasts), history |
 | `tools/pit_monitor.py` | Command-line fallback for live view, clock setting, and log summaries |
 | `sdcard/config.txt` | OpenLog settings. Copy to the microSD card. |
 

@@ -104,6 +104,7 @@ function EventCard({ plan }: { plan: PlanState }) {
         </label>
         <button type="submit" className="btn primary" disabled={!live || plan.busy || !eventKey}>{plan.busy ? 'Loading…' : plan.data ? 'Refresh' : 'Load matches'}</button>
         <button type="button" className="btn" disabled={!live || plan.busy} onClick={() => void planStore.findEvents()}>Find {s.team}'s events</button>
+        <button type="button" className="btn quiet" onClick={() => void planStore.openSample()}>Try a sample event</button>
       </div>
       <div className="faint" style={{ fontSize: 11, marginTop: 8 }}>
         {plan.data ? `Loaded ${ago(plan.loadedAt)} · refreshes every 2 minutes` : 'The event key is the one The Blue Alliance uses: the year, then the event code.'}
@@ -154,6 +155,7 @@ function MatchRow({ m, plan, state, minutes }: { m: OurMatch; plan: Plan; state:
   );
 }
 
+/** The match plan mode of the Match Order screen. */
 export function PlanView({ state }: { state: PitState }) {
   const planState = usePlan();
   const s = planState.settings;
@@ -176,17 +178,6 @@ export function PlanView({ state }: { state: PitState }) {
 
   return (
     <>
-      <div className="view-head">
-        <div>
-          <h1>Battery Plan</h1>
-          <div className="sub">The strongest batteries go to the hardest matches, using Match13's forecast for each match.</div>
-        </div>
-        <span className="grow" />
-        <div className="head-actions">
-          {!planState.sample && <button type="button" className="btn" onClick={() => void planStore.openSample()}>Try a sample event</button>}
-        </div>
-      </div>
-
       <div className="stack" style={{ gap: 12, marginBottom: 14 }}>
         {!planState.sample && <KeyCard plan={planState} />}
         <EventCard plan={planState} />

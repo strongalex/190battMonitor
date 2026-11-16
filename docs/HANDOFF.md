@@ -315,8 +315,7 @@ To try it with nothing plugged in, press "Try the demo rack". The demo runs sixt
 | Screen | Use |
 |---|---|
 | Rack | The 15 bays as they sit on the rack, with the same lights. Click a bay to choose its battery, see live voltage and current, blink its bar, or set a mark light. |
-| Match Order | Build the order for the day. Drag to reorder, mark batteries used, or let the app suggest an order. Switch the order lights, skipping, and reuse on and off. |
-| Battery Plan | Pull the event's matches from Match13 and plan which battery runs each of our matches, strongest batteries in the hardest matches. Can set the rack's match order from the plan. |
+| Match Order | Two modes. **List**, the default: build the order for the day by hand, drag to reorder, mark batteries used, or let the app suggest an order, and switch the order lights, skipping, and reuse on and off. **Match plan**: pull the event's matches from Match13 and plan which battery runs each of our matches, strongest batteries in the hardest matches. |
 | Batteries | The catalog. One entry per battery with name, year, notes, and where it is. Shows charge history, trends, and warning signals for each. |
 | History | Every finished session. Import SD card logs, export CSV, back up and restore. |
 | Monitor | Connection details, brightness, clock, a key to the lights, and a serial log with a command box. |
@@ -348,16 +347,18 @@ Batteries whose sensor is not answering are never picked.
 
 A manual mark light set from the Rack screen takes over the top pixel of that bar until it is turned off. A purple mark looks the same as a used battery, so avoid it while the order lights are on.
 
-**Battery Plan**
+**Match plan mode**
 
-The Battery Plan screen pulls the event's matches and forecasts from [Match13](https://www.match13.com) and decides which battery goes in the robot for each of our matches.
+The Match Order screen opens in List mode, the plain hand-built order. Switch it to Match plan at the top right to plan from [Match13](https://www.match13.com): the app pulls the event's matches and forecasts and decides which battery goes in the robot for each of our matches.
+
+The planner only acts in Match plan mode. In List mode it does not refresh, and it never changes the rack's order, even with "Keep the rack in step" switched on. Switching back to List leaves the rack with whatever order it had, ready to edit by hand. The app remembers which mode was in use.
 
 Setting it up, once per computer:
 
-1. Make an API key on your match13.com account page. You see it once, so paste it straight into the Battery Plan screen and press Save key.
+1. Make an API key on your match13.com account page. You see it once, so paste it straight into Match plan mode and press Save key.
 2. The key is stored in the desktop app's own folder, encrypted with Windows' account protection (Keychain on macOS). It is only ever sent to Match13. The page never sees it again; Remove deletes it.
 
-Match13 does not answer web pages, so this screen needs the desktop app. "Try a sample event" works anywhere and needs no key.
+Match13 does not answer web pages, so this mode needs the desktop app. "Try a sample event" works anywhere and needs no key.
 
 At an event:
 
@@ -512,7 +513,7 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | `firmware/test/` | PC-side firmware tests and the simulated rack |
 | `desktop/` | Desktop app |
 | `desktop/src/lib/` | Serial protocol, link, app state, health signals, demo rack, battery planning |
-| `desktop/src/views/` | The six screens |
+| `desktop/src/views/` | The five screens, and the match plan mode of Match Order |
 | `desktop/electron/` | Desktop window, serial port picker, the Windows shortcut script, and the Match13 calls |
 | `desktop/assets/` | App icon |
 | `desktop/tests/` | App tests, run with `npm test` |
