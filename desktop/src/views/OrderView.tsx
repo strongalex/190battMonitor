@@ -7,8 +7,9 @@ import { FLAG_ORDER, FLAG_RECYCLE, FLAG_SKIP, NUM_BAYS, OrderItem } from '../lib
 import { planStore, usePlan } from '../lib/planStore';
 import { PlanView } from './PlanView';
 
-/** Rested, full batteries first, then whatever is closest to done. Suspect batteries go last. */
+/** Rested, full batteries first, then whatever is closest to done. Suspect batteries go last. Cart backups stay out. */
 function suggestOrder(state: PitState): OrderItem[] {
+  const backups = planStore.getState().settings.backups;
   const score = (bay: number): number => {
     const v = state.bays[bay - 1]!;
     const b = batteryIn(state, bay);
@@ -18,7 +19,7 @@ function suggestOrder(state: PitState): OrderItem[] {
     return suspect - 100;
   };
   return state.bays
-    .filter((v) => v && v.state !== 'EMPTY' && v.state !== 'FAULT')
+    .filter((v) => v && v.state !== 'EMPTY' && v.state !== 'FAULT' && !backups.includes(state.ids[v.bay - 1]))
     .map((v) => v!.bay)
     .sort((a, b) => score(b) - score(a))
     .map((bay) => ({ bay, used: false }));

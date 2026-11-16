@@ -31,6 +31,16 @@ export interface PlanState {
   events: string[];             // the team's events this season
   remaining: string | null;     // Match13 requests left, per minute
   seenPlayed: Record<string, number>; // match key → when the app first saw it played
+  lastOk: number | null;        // last time fresh data arrived
+  offline: boolean;             // the last refresh failed; working from saved data
+}
+
+/** What is saved so an event picks up again after a restart, with or without internet. */
+interface EventCache {
+  eventKey: string;
+  data: M13EventMatches | null;
+  tba: TbaEvent | null;
+  lastOk: number;
 }
 
 const TICK_MS = 15 * 1000;
@@ -42,14 +52,16 @@ export function liveRack(state: PitState): LiveRack | null {
 }
 
 export function eventFor(plan: PlanState, now = Date.now()): EventInfo | null {
-  return buildEventInfo(plan.settings.team, plan.data, plan.tba, plan.settings.cycleMin, now);
+  const age = plan.lastOk && !plan.sample ? now - plan.lastOk : 0;
+  return buildEventInfo(plan.settings.team, plan.data, plan.tba, plan.settings.cycleMin, now, age);
 }
 
 export function planFor(plan: PlanState, state: PitState, now = Date.now()): Plan | null {
   if (!plan.data) return null;
-  const info = plan.tba ? eventFor(plan, now) : null;
+  const info = eventFor(plan, now);
   const real = info?.hasTimes ? minutesUntil(info, now) : undefined;
-  return buildPlan(plan.data, plan.settings, state.catalog, state.sessions, liveRack(state), real);
+  const played = info ? new Set(info.ours.filter((m) => m.played).map((m) => m.key)) : undefined;
+  return buildPlan(plan.data, plan.settings, state.catalog, state.sessions, liveRack(state), real, played);
 }
 
 /** Matches we played, and which battery ran each. */
@@ -80,11 +92,13 @@ class PlanStore {
     events: [],
     remaining: null,
     seenPlayed: load<Record<string, number>>('pit190.seenPlayed', {}),
+    lastOk: null,
+    offline: false,
   };
   private listeners = new Set<() => void>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private ticks = 0;
-  private alerted: Record<string, number> = {};               // match key → bay we pointed at
+  private alerted: Record<string, number> = load<Record<string, number>>('pit190.alerted', {}); // match key → bay
   private celebrated = new Set<string>(load<string[]>('pit190.celebrated', []));
 
   subscribe = (fn: () => void) => {
@@ -194,7 +208,9 @@ class PlanStore {
     const inEvent = !!data?.matches.some((m) => m.teams[team]) || !!tbaData?.matches.some((m) => m.red.includes(+team) || m.blue.includes(+team));
 
     if (!data && !tbaData) {
-      this.set({ busy: false, error: failures[0] ?? 'Save a Match13 or Blue Alliance key first.' });
+      // no internet: keep working from what we have
+      this.set({ busy: false, offline: true, error: quiet ? this.state.error : failures[0] ?? 'Save a Match13 or Blue Alliance key first.' });
+      if (quiet) await this.drive();
       return;
     }
     if (!inEvent && !quiet) {
@@ -202,14 +218,20 @@ class PlanStore {
       return;
     }
     if (!this.state.sample && key !== this.state.settings.eventKey) this.update({ eventKey: key, locks: {} });
+    const now = Date.now();
     this.set({
       // a quiet refresh that fails keeps what we had
       data: data ?? (quiet ? this.state.data : null),
       tba: tbaData ?? (quiet ? this.state.tba : null),
-      loadedAt: Date.now(),
+      loadedAt: now,
+      lastOk: now,
+      offline: failures.length > 0,
       busy: false,
       error: quiet ? this.state.error : failures.length ? failures.join(' ') : null,
     });
+    if (!this.state.sample) {
+      save('pit190.eventCache', { eventKey: key, data: this.state.data, tba: this.state.tba, lastOk: now } satisfies EventCache);
+    }
     this.notePlayed();
     this.start();
     await this.follow();
@@ -229,6 +251,21 @@ class PlanStore {
     }
   }
 
+  /**
+   * Pick the event back up after the app starts: the saved data first, so
+   * everything works at once even with no internet, then fresh data.
+   */
+  async resume() {
+    await this.checkKey();
+    const cache = load<EventCache | null>('pit190.eventCache', null);
+    const key = this.state.settings.eventKey;
+    if (cache && key && cache.eventKey === key && (cache.data || cache.tba) && !this.state.data && !this.state.tba) {
+      this.set({ data: cache.data, tba: cache.tba, lastOk: cache.lastOk, loadedAt: cache.lastOk, offline: true });
+      this.start();
+    }
+    if (key && (this.state.keySaved || this.state.tbaKeySaved)) await this.load(key, true);
+  }
+
   async openSample() {
     this.set({ sample: true, data: null, tba: null, events: [] });
     await this.load(SAMPLE_EVENT);
@@ -240,6 +277,8 @@ class PlanStore {
       data: null,
       tba: null,
       loadedAt: null,
+      lastOk: null,
+      offline: false,
       settings: { ...DEFAULT_SETTINGS, ...load<Partial<PlanSettings>>('pit190.plan', {}) },
     });
   }
@@ -313,6 +352,7 @@ class PlanStore {
       const bay = this.bayFor(next.key);
       if (bay && minutes <= s.alertLeadMin && minutes > -10) {
         this.alerted[next.key] = bay;
+        if (!this.state.sample) save('pit190.alerted', Object.fromEntries(Object.entries(this.alerted).slice(-100)));
         await pit.alert(bay, Math.min(3600, Math.max(120, (minutes + 10) * 60)));
       }
     }

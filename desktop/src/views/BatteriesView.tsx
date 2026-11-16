@@ -27,6 +27,7 @@ export function SessionTable({ sessions, state, showBattery, onDelete, tall }: {
             <th className="r">Time charging</th>
             <th className="r">Came back at</th>
             <th className="r">Rested at</th>
+            <th className="r">Resistance</th>
             <th>Finished</th>
             {onDelete && <th />}
           </tr>
@@ -41,6 +42,7 @@ export function SessionTable({ sessions, state, showBattery, onDelete, tall }: {
               <td className="r">{s.chargeMin} min</td>
               <td className={`r${s.v0 > 0 ? '' : ' dim'}`}>{volts(s.v0)}{s.v0 > 0 ? ' V' : ''}</td>
               <td className={`r${s.restV > 0 ? '' : ' dim'}`}>{volts(s.restV)}{s.restV > 0 ? ' V' : ''}</td>
+              <td className={`r${s.ir ? '' : ' dim'}`}>{s.ir ? `${s.ir} mΩ` : '–'}</td>
               <td>{s.full ? 'Full' : 'Pulled early'}</td>
               {onDelete && <td className="r"><button type="button" className="btn small quiet" onClick={() => onDelete(s.key)}>Remove</button></td>}
             </tr>
@@ -109,6 +111,7 @@ function Detail({ state, battery }: { state: PitState; battery: Battery }) {
         <div className="card tile"><div className="k">Charge put in, total</div><div className="v">{stats.totalAh.toFixed(1)}<small>Ah</small></div></div>
         <div className="card tile"><div className="k">Last came back at</div><div className="v">{volts(stats.lastReturnV)}<small>V</small></div></div>
         <div className="card tile"><div className="k">Last rested at</div><div className="v">{volts(stats.lastRestV)}<small>V</small></div></div>
+        <div className="card tile"><div className="k">Resistance</div><div className="v">{stats.lastIr ?? '–'}<small>mΩ</small></div></div>
       </div>
 
       <div className="charts">
@@ -123,6 +126,10 @@ function Detail({ state, battery }: { state: PitState; battery: Battery }) {
         <div className="card chart-card">
           <div className="t">Resting voltage</div><div className="s">An hour after full</div>
           <LineChart points={points(stats.sessions, (s) => s.restV)} unit="V" />
+        </div>
+        <div className="card chart-card">
+          <div className="t">Resistance</div><div className="s">At the start of charging, rough</div>
+          <LineChart points={points(stats.sessions, (s) => s.ir ?? 0)} unit="mΩ" digits={0} />
         </div>
       </div>
 

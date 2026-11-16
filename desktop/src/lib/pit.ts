@@ -87,6 +87,27 @@ function pad2(n: number): string {
   return n < 10 ? '0' + n : String(n);
 }
 
+export interface PortId {
+  vendor: number;
+  product: number;
+}
+
+/**
+ * The port to reconnect to on its own: the USB adapter the monitor was last
+ * on, or the only USB serial port there is. Never a guess between several,
+ * since Windows lists built-in and Bluetooth serial ports too.
+ */
+export function pickRememberedPort<P extends { getInfo(): { usbVendorId?: number; usbProductId?: number } }>(
+  ports: P[], last: PortId | null,
+): P | undefined {
+  const usb = ports.filter((p) => p.getInfo().usbVendorId);
+  if (last) {
+    const same = usb.filter((p) => p.getInfo().usbVendorId === last.vendor && (p.getInfo().usbProductId ?? 0) === last.product);
+    if (same.length === 1) return same[0];
+  }
+  return usb.length === 1 ? usb[0] : undefined;
+}
+
 /** This computer's clock in the rack's format, for when the rack's is not set. */
 export function localNow(d = new Date()): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
@@ -197,7 +218,7 @@ export class Pit {
       if (interactive) {
         port = await navigator.serial.requestPort();
       } else {
-        port = (await navigator.serial.getPorts())[0];
+        port = pickRememberedPort(await navigator.serial.getPorts(), load<PortId | null>('pit190.port', null));
       }
     } catch {
       this.set({ portChoices: null });
@@ -206,6 +227,10 @@ export class Pit {
     this.set({ portChoices: null });
     if (!port) return;
     await this.attach(new WebSerialTransport(port), false, interactive);
+    if (this.getState().conn === 'on') {
+      const info = port.getInfo();
+      if (info.usbVendorId) save('pit190.port', { vendor: info.usbVendorId, product: info.usbProductId ?? 0 });
+    }
   }
 
   choosePort(portId: string) {

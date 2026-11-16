@@ -24,6 +24,7 @@ export interface EventMatch {
   timeIsEstimate: boolean;
   actualTime: number | null;
   playoff: boolean;
+  assumed: boolean;                    // offline, and its time is long past, so taken as played
 }
 
 export interface EventInfo {
@@ -36,7 +37,13 @@ export interface EventInfo {
   rankings: TbaRank[];
   hasTimes: boolean;                   // real times from The Blue Alliance
   hasForecast: boolean;                // forecasts from Match13
+  stale: boolean;                      // the data is old, most likely no internet
 }
+
+/** Older than this, the data is treated as stale. */
+export const STALE_MS = 5 * 60000;
+/** While stale, a match this far past its time is taken as played. */
+const ASSUME_PLAYED_MS = 8 * 60000;
 
 const LEVEL: Record<string, number> = { qm: 0, ef: 1, qf: 2, sf: 3, f: 4 };
 
@@ -46,7 +53,9 @@ export function buildEventInfo(
   tba: TbaEvent | null,
   cycleMin: number,
   now = Date.now(),
+  dataAge = 0,                         // ms since the data was last fetched
 ): EventInfo | null {
+  const stale = dataAge > STALE_MS;
   if (!m13 && !tba) return null;
   const byKey = new Map<string, Partial<EventMatch> & { key: string }>();
   for (const m of m13?.matches ?? []) {
@@ -96,6 +105,7 @@ export function buildEventInfo(
       time = now + ((index - firstOpen) * cycleMin + (playoff && firstOpenIsQual ? PLAYOFF_BREAK_MIN : 0)) * 60000;
       timeIsEstimate = true;
     }
+    const assumed = stale && !m.played && time !== null && !timeIsEstimate && time < now - ASSUME_PLAYED_MS;
     return {
       key: m.key,
       id,
@@ -104,7 +114,7 @@ export function buildEventInfo(
       red,
       blue,
       ours: red.includes(team) ? 'red' : blue.includes(team) ? 'blue' : null,
-      played: !!m.played,
+      played: !!m.played || assumed,
       redScore: m.redScore ?? null,
       blueScore: m.blueScore ?? null,
       winner: m.winner ?? null,
@@ -115,6 +125,7 @@ export function buildEventInfo(
       timeIsEstimate,
       actualTime: m.actualTime ?? null,
       playoff,
+      assumed,
     };
   });
 
@@ -129,6 +140,7 @@ export function buildEventInfo(
     rankings: tba?.rankings ?? [],
     hasTimes: !!tba && tba.matches.some((m) => m.time !== null),
     hasForecast: !!m13,
+    stale,
   };
 }
 

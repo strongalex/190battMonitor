@@ -109,6 +109,7 @@ export interface PlanSettings {
   ranking: Ranking;
   playoffsFirst: boolean; // playoff matches outrank every qual
   excluded: number[];     // battery ids kept out of the plan
+  backups: number[];      // up to two cart backups, kept out of the rotation for the event
   locks: Record<string, number>; // match key → battery id chosen by hand
   follow: boolean;        // keep the rack's match order in step with the plan
   alerts: boolean;        // point the rack at the battery for our next match
@@ -124,6 +125,7 @@ export const DEFAULT_SETTINGS: PlanSettings = {
   ranking: 'hardest',
   playoffsFirst: true,
   excluded: [],
+  backups: [],
   locks: {},
   follow: false,
   alerts: true,
@@ -300,6 +302,7 @@ export interface Plan {
   played: OurMatch[];
   minutes: Map<string, number>;
   strengths: Strength[];                                 // every battery, strongest first
+  backups: Strength[];                                   // the cart backups
   picks: Map<string, Assignment>;
   rack: OrderItem[];                                     // match order for the rack
   uses: Map<number, number>;                             // battery id → matches it is down for
@@ -329,15 +332,18 @@ export function buildPlan(
   sessions: StoredSession[],
   live: LiveRack | null,
   realMinutes?: Map<string, number>, // from The Blue Alliance's schedule, where there is one
+  playedKeys?: Set<string>,          // matches known, or assumed while offline, to be over
 ): Plan {
   const view = readEvent(data, settings.team);
+  if (playedKeys) for (const m of view.ours) if (playedKeys.has(m.key)) m.played = true;
   const upcoming = view.ours.filter((m) => !m.played);
   const minutes = new Map(view.ours.map((m) => [m.key, realMinutes?.get(m.key) ?? minutesAway(view, m, settings.cycleMin)]));
   const strengths = catalog
     .filter((b) => !b.retired)
     .map((b) => batteryStrength(b, sessions))
     .sort((a, b) => b.score - a.score || a.id - b.id);
-  const allowed = strengths.filter((s) => !settings.excluded.includes(s.id));
+  const backups = settings.backups.map((id) => strengths.find((s) => s.id === id)).filter((s): s is Strength => !!s);
+  const allowed = strengths.filter((s) => !settings.excluded.includes(s.id) && !settings.backups.includes(s.id));
   const locks = Object.fromEntries(
     Object.entries(settings.locks).filter(([key, id]) => upcoming.some((m) => m.key === key) && catalog.some((b) => b.id === id)),
   );
@@ -358,6 +364,7 @@ export function buildPlan(
     played: view.ours.filter((m) => m.played),
     minutes,
     strengths,
+    backups,
     picks,
     rack: live ? rackOrder(upcoming, picks, live.ids) : [],
     uses,
