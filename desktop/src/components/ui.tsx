@@ -1,5 +1,5 @@
 import { CSSProperties, ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { barPixels, BarInput } from '../lib/lights';
+import { barPixels, BarInput, Pixel } from '../lib/lights';
 import { BayView, nextBay, PitState } from '../lib/pit';
 
 // ---------- icons ----------
@@ -30,12 +30,17 @@ export function Icon({ name, size = 16 }: { name: string; size?: number }) {
 }
 
 // ---------- lightbar ----------
-export function LedBar({ input, small, big }: { input: BarInput; small?: boolean; big?: boolean }) {
-  const px = barPixels(input);
+/** One lightbar. `pixels` draws a fixed pattern instead of a bay's state, for the light key. */
+export function LedBar({ input, pixels, dim, small, big }: { input?: BarInput; pixels?: Pixel[]; dim?: boolean; small?: boolean; big?: boolean }) {
+  const px = pixels ?? (input ? barPixels(input) : barPixels({ state: null, pct: 0, q: '-', orderOn: false, mark: 0, identify: false }));
   return (
-    <div className={`ledbar${small ? ' small' : ''}${big ? ' big' : ''}${input.alert ? ' alert' : ''}`} aria-hidden="true">
+    <div className={`ledbar${small ? ' small' : ''}${big ? ' big' : ''}${input?.alert ? ' alert' : ''}${dim ? ' dim' : ''}`} aria-hidden="true">
       {px.map((p, k) => (
-        <span key={k} className={`led${p.color ? ' lit' : ''}${p.anim ? ' ' + p.anim : ''}`} style={p.color ? ({ '--c': p.color } as CSSProperties) : undefined} />
+        <span
+          key={k}
+          className={`led${p.color ? ' lit' : ''}${p.anim ? ' ' + p.anim : ''}`}
+          style={p.color ? ({ '--c': p.color, ...(p.delay ? { animationDelay: `${p.delay}s` } : {}) } as CSSProperties) : undefined}
+        />
       ))}
     </div>
   );

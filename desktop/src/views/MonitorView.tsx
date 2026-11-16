@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { CSSProperties, useEffect, useRef, useState } from 'react';
 import { EventCard, KeysCard } from '../components/EventSetup';
 import { formatWhen, LedBar, Switch } from '../components/ui';
+import { BarInput, Pixel } from '../lib/lights';
+import { MARK_COLORS } from '../lib/protocol';
 import { pit, PitState } from '../lib/pit';
 import { eventFor, planStore, usePlan } from '../lib/planStore';
 
@@ -80,16 +82,45 @@ function EffectsCard({ state }: { state: PitState }) {
   );
 }
 
-const KEY: { title: string; detail: string; input: Parameters<typeof LedBar>[0]['input'] }[] = [
-  { title: 'All red', detail: 'Battery is in but not charging. Check the charger.', input: { state: 'IDLE', pct: 0, q: '-', orderOn: false, mark: 0, identify: false } },
-  { title: 'Red, blinking', detail: 'Not charging for over five minutes. Go and look.', input: { state: 'IDLE', pct: 0, q: '-', orderOn: false, mark: 0, identify: false, escalated: true } },
-  { title: 'Yellow meter, top light blinking', detail: 'Charging. The bar fills as it goes.', input: { state: 'CHARGING', pct: 45, q: '-', orderOn: false, mark: 0, identify: false } },
-  { title: 'Slow orange blink', detail: 'Nearly done. The current is tapering off.', input: { state: 'TAPER', pct: 90, q: '-', orderOn: false, mark: 0, identify: false } },
-  { title: 'Solid green', detail: 'Full and ready.', input: { state: 'FULL', pct: 100, q: '-', orderOn: false, mark: 0, identify: false } },
-  { title: 'One dim light', detail: 'Empty bay.', input: { state: 'EMPTY', pct: 0, q: '-', orderOn: false, mark: 0, identify: false } },
-  { title: 'One blinking magenta light', detail: 'The sensor for this bay is not answering.', input: { state: 'FAULT', pct: 0, q: '-', orderOn: false, mark: 0, identify: false } },
-  { title: 'Steady white top light', detail: 'A cart backup, charging in the rack. Never picked as next.', input: { state: 'FULL', pct: 100, q: '-', orderOn: false, mark: 0, identify: false, backup: true } },
-  { title: 'White light climbing the bar', detail: 'Match alert: take this battery to the robot.', input: { state: 'FULL', pct: 100, q: '-', orderOn: false, mark: 0, identify: false, alert: true } },
+// The light key: every pattern the rack can show, grouped by what it is about.
+type KeyRow = { title: string; detail: string; input?: BarInput; pixels?: Pixel[]; dim?: boolean; swatches?: boolean };
+const bar = (state: BarInput['state'], more: Partial<BarInput> = {}): BarInput =>
+  ({ state, pct: 0, q: '-', orderOn: false, mark: 0, identify: false, ...more });
+const CRIMSON = '#ff1428';
+const KEY: { group: string; rows: KeyRow[] }[] = [
+  {
+    group: 'Charging',
+    rows: [
+      { title: 'All red', detail: 'Battery is in but not charging. Check the charger.', input: bar('IDLE') },
+      { title: 'Red, blinking', detail: 'Not charging for over five minutes. Go and look.', input: bar('IDLE', { escalated: true }) },
+      { title: 'Yellow meter, top light blinking', detail: 'Charging. The bar fills as it goes.', input: bar('CHARGING', { pct: 45 }) },
+      { title: 'Slow orange blink', detail: 'Nearly done. The current is tapering off.', input: bar('TAPER', { pct: 90 }) },
+      { title: 'Solid green', detail: 'Full and ready.', input: bar('FULL', { pct: 100 }) },
+      { title: 'One dim light', detail: 'Empty bay. The monitor is on and the bay is working.', input: bar('EMPTY') },
+      { title: 'One blinking magenta light', detail: 'The sensor for this bay is not answering. Check its wiring.', input: bar('FAULT') },
+    ],
+  },
+  {
+    group: 'Top light, on match day',
+    rows: [
+      { title: 'Light blue, pulsing', detail: 'Use this battery next. Pull it and the light moves on.', input: bar('FULL', { pct: 100, orderOn: true, q: 'N' }) },
+      { title: 'Purple', detail: 'Already used this event. Counts once it has been out of the bay for a minute.', input: bar('CHARGING', { pct: 30, orderOn: true, q: 'U' }) },
+      { title: 'Dark', detail: 'In the match order, waiting its turn. The bar below is one light shorter.', input: bar('FULL', { pct: 100, orderOn: true, q: 'Q' }) },
+      { title: 'Steady white', detail: 'A cart backup, charging in the rack. Never picked as next.', input: bar('FULL', { pct: 100, backup: true }) },
+      { title: 'Any other color', detail: 'A manual mark set from the Rack screen. It wins over every other top light. A purple mark looks the same as used.', input: bar('FULL', { pct: 100, mark: 9 }), swatches: true },
+    ],
+  },
+  {
+    group: 'Whole bar or whole rack',
+    rows: [
+      { title: 'White light climbing the bar', detail: 'Match alert: take this battery to the robot. Stops when it is pulled.', input: bar('FULL', { pct: 100, alert: true }) },
+      { title: 'Whole bar flashing white', detail: 'Someone pressed Blink this bay. Stops after 15 seconds.', input: bar('FULL', { identify: true }) },
+      { title: 'Crimson wave across the rack', detail: 'Startup animation, when the monitor powers on or restarts.', pixels: Array.from({ length: 8 }, (_, k) => ({ color: CRIMSON, anim: 'chase' as const, delay: k * 0.08 })) },
+      { title: 'Crimson fountains, then a white flash', detail: 'We won a match. Every bar at once, for a few seconds.', pixels: Array.from({ length: 8 }, (_, k) => ({ color: CRIMSON, anim: 'chase' as const, delay: (k % 4) * 0.1 })) },
+      { title: 'Everything dimmer than usual', detail: 'Quiet hours, or three hours with nothing happening. Any change brightens it again.', input: bar('FULL', { pct: 100 }), dim: true },
+      { title: 'All dark', detail: 'The monitor has no power or is starting up. The chargers keep charging regardless.', pixels: Array.from({ length: 8 }, () => ({ color: null })) },
+    ],
+  },
 ];
 
 export function MonitorView({ state }: { state: PitState }) {
@@ -174,10 +205,23 @@ export function MonitorView({ state }: { state: PitState }) {
           <div className="card pad">
             <h2>What the lightbars mean</h2>
             <div className="legend">
-              {KEY.map((k) => (
-                <div key={k.title} style={{ display: 'contents' }}>
-                  <LedBar small input={k.input} />
-                  <div><div className="t">{k.title}</div><div className="d">{k.detail}</div></div>
+              {KEY.map((g) => (
+                <div key={g.group} style={{ display: 'contents' }}>
+                  <h3>{g.group}</h3>
+                  {g.rows.map((k) => (
+                    <div key={k.title} style={{ display: 'contents' }}>
+                      <LedBar small input={k.input} pixels={k.pixels} dim={k.dim} />
+                      <div>
+                        <div className="t">{k.title}</div>
+                        <div className="d">{k.detail}</div>
+                        {k.swatches && (
+                          <div className="swatches" aria-label="Mark colors">
+                            {MARK_COLORS.slice(1).map((c) => <span key={c.name} title={c.name} style={{ '--c': c.css } as CSSProperties} />)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ))}
             </div>
