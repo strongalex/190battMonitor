@@ -195,6 +195,10 @@ describe('battery health signals', () => {
 
     expect(batteryStats({ ...battery, year: 2022 }, [session(1, {})], 2026).signals[0].title).toBe('Getting old');
     expect(batteryStats(battery, [session(1, { full: false, chargeMin: 200 })], 2026).level).toBe('check');
+    const wearing = [18, 18, 19, 18, 23, 25].map((ir, n) => session(n, { ir }));
+    expect(batteryStats(battery, wearing, 2026)).toMatchObject({ level: 'watch', lastIr: 25, signals: [{ title: 'Resistance is rising' }] });
+    const steady = [18, 19, 18, 19, 19, 18].map((ir, n) => session(n, { ir }));
+    expect(batteryStats(battery, steady, 2026).signals).toEqual([]);
     expect(batteryStats(battery, [], 2026).level).toBe('new');
   });
 

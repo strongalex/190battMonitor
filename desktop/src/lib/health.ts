@@ -32,6 +32,7 @@ export interface BatteryStats {
   last: StoredSession | null;
   lastReturnV: number | null;
   lastRestV: number | null;
+  lastIr: number | null;     // milliohms at the start of the last charge
   signals: Signal[];
   level: Level;
 }
@@ -78,6 +79,20 @@ export function batteryStats(battery: Battery, all: StoredSession[], thisYear = 
     }
   }
 
+  // resistance creeps up as a battery wears; compare it with its own past
+  const irs = sessions.filter((s) => s.ir && s.ir > 0).map((s) => s.ir!);
+  if (irs.length >= 4) {
+    const early = mean(irs.slice(0, Math.floor(irs.length / 2)));
+    const late = mean(irs.slice(-2));
+    if (late >= early * 1.25 && late - early >= 4) {
+      signals.push({
+        level: late >= early * 1.5 ? 'check' : 'watch',
+        title: 'Resistance is rising',
+        detail: `Up from about ${Math.round(early)} to ${Math.round(late)} milliohms at the start of charging.`,
+      });
+    }
+  }
+
   const longRecent = charged.slice(-3).filter((s) => s.chargeMin >= 120 && !s.full);
   if (longRecent.length) {
     signals.push({
@@ -106,6 +121,7 @@ export function batteryStats(battery: Battery, all: StoredSession[], thisYear = 
     last: sessions[sessions.length - 1] ?? null,
     lastReturnV: returns.length ? returns[returns.length - 1] : null,
     lastRestV: rests.length ? rests[rests.length - 1] : null,
+    lastIr: irs.length ? irs[irs.length - 1] : null,
     signals,
     level,
   };

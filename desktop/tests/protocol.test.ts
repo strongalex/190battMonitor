@@ -24,16 +24,16 @@ describe('parseLine against real firmware output', () => {
       kind: 'reading',
       r: {
         tag: 'E', time: '2026-11-15T09:14:48', boot: 1, upS: 888, bay: 2, charger: 1, bank: 2, state: 'TAPER',
-        volts: 14.4, amps: 4, pct: 75, ah: 1.199, chargeMin: 14, fullMin: 0, batt: 12, q: 'Q', v0: 12.2,
+        volts: 14.4, amps: 4, pct: 75, ah: 1.199, chargeMin: 14, fullMin: 0, batt: 12, q: 'Q', v0: 12.2, ir: 20,
       },
     });
   });
 
   it('reads status, config, and replies', () => {
-    expect(kinds('status')[0]).toEqual({ kind: 'status', fw: '2.0.0', boot: 1, clock: '2026-11-15T09:00:01', sess: 0 });
+    expect(kinds('status')[0]).toEqual({ kind: 'status', fw: '2.1.0', boot: 1, clock: '2026-11-15T09:00:01', sess: 0 });
     expect(kinds('bays').at(-1)).toMatchObject({ ids: [11, 12, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
     expect(kinds('marks').at(-1)).toMatchObject({ marks: [0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
-    expect(kinds('set').at(-1)).toEqual({ kind: 'set', brightness: 80 });
+    expect(kinds('set').at(-1)).toEqual({ kind: 'set', brightness: 80, quietFrom: 0, quietTo: 0, quietNow: false });
     expect(kinds('identify')).toEqual([{ kind: 'identify', bay: 4 }]);
     expect(kinds('timeSet')).toEqual([{ kind: 'timeSet', clock: '2026-11-15T12:00:00' }]);
     expect(kinds('liveOn')).toHaveLength(1);
@@ -58,7 +58,7 @@ describe('parseLine against real firmware output', () => {
     expect(sessions).toHaveLength(4); // two live, two replayed
     expect(sessions[1]).toEqual({
       kind: 'session',
-      s: { seq: 2, end: '2026-11-15T10:11:23', batt: 12, bay: 2, full: true, ah: 1.948, chargeMin: 45, v0: 12.2, restV: 0 },
+      s: { seq: 2, end: '2026-11-15T10:11:23', batt: 12, bay: 2, full: true, ah: 1.948, chargeMin: 45, v0: 12.2, restV: 0, ir: 20 },
     });
   });
 });
@@ -80,6 +80,16 @@ describe('parseLine on bad input', () => {
     ]) {
       expect(parseLine(line), line).toBeNull();
     }
+  });
+
+  it('reads the newer replies', () => {
+    expect(parseLine('# set,90,22,6,1')).toEqual({ kind: 'set', brightness: 90, quietFrom: 22, quietTo: 6, quietNow: true });
+    expect(parseLine('# set,60')).toEqual({ kind: 'set', brightness: 60, quietFrom: 0, quietTo: 0, quietNow: false }); // firmware 2.0
+    expect(parseLine('# alert,7')).toEqual({ kind: 'alert', bay: 7 });
+    expect(parseLine('# win')).toEqual({ kind: 'win' });
+    expect(parseLine('X,2,848052683,12,2,1,1.948,45,12.20,0.00')).toMatchObject({ s: { ir: 0 } }); // firmware 2.0
+    expect(cmd.alert(7, 900)).toBe('M 7 900');
+    expect(cmd.quiet(22, 6)).toBe('Q 22 6');
   });
 
   it('still reads the 14 field lines from firmware 1.x', () => {

@@ -26,6 +26,8 @@ export interface BarInput {
   orderOn: boolean;
   mark: number;
   identify: boolean;
+  escalated?: boolean; // red for over five minutes, so it blinks
+  alert?: boolean;     // match alert comet on this bar
 }
 
 export const PIXELS = 8;
@@ -59,7 +61,7 @@ export function barPixels(b: BarInput): Pixel[] {
       fill(h, { color: LIGHT.green });
       break;
     case 'IDLE':
-      fill(h, { color: LIGHT.red });
+      fill(h, { color: LIGHT.red, anim: b.escalated ? 'blink' : undefined });
       break;
     case 'FAULT':
       px[0] = { color: LIGHT.magenta, anim: 'blink' };

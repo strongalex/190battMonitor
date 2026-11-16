@@ -26,6 +26,8 @@ export function seedDemo(sim: SimRack, makeLibrary: boolean): { catalog: Battery
   // batteries 1 to 12 sit in bays 1 to 12, 13 and 14 are out of the rack
   for (let bay = 1; bay <= 12; bay++) sim.batt[bay - 1] = bay;
 
+  sim.bays.forEach((b, k) => (b.irOhm = 0.016 + ((k * 7) % 9) * 0.0015));
+  sim.bays[11].irOhm = 0.034;
   sim.plug(1, 12.9, 0);
   sim.plug(2, 12.9, 0);
   sim.plug(3, 12.2, 3.2);
@@ -85,6 +87,7 @@ export function seedDemo(sim: SimRack, makeLibrary: boolean): { catalog: Battery
         chargeMin: Math.round(ah * 17 + rand() * 12),
         v0: Math.round(v0 * 100) / 100,
         restV: rand() < 0.75 ? Math.round((13.18 - rand() * 0.05 - fading) * 100) / 100 : 0,
+        ir: Math.round(16 + ((b.id * 7) % 9) * 1.5 + rand() * 2 + fading * 60),
       };
       sessions.push({ ...record, key: sessionKey(record), source: 'monitor' });
     }

@@ -16,6 +16,8 @@ const PATHS: Record<string, ReactNode> = {
   grip: <><path d="M5.5 4.5h.01M5.5 8h.01M5.5 11.5h.01M10.5 4.5h.01M10.5 8h.01M10.5 11.5h.01" strokeWidth="2.2" /></>,
   bolt: <path d="M8.8 2L4 9h3.4l-.6 5L12 7H8.4z" />,
   plan: <><path d="M3.5 14V2.6" /><path d="M3.5 3h8.6l-1.9 2.8 1.9 2.8H3.5" /></>,
+  tv: <><rect x="1.8" y="3" width="12.4" height="8.4" rx="1.3" /><path d="M5.5 13.6h5" /></>,
+  print: <><path d="M4.5 6V2.5h7V6" /><rect x="2" y="6" width="12" height="5.5" rx="1" /><path d="M4.5 9.5h7V14h-7z" /></>,
   usb: <><path d="M8 2.5v9.5" /><path d="M6.4 4.2L8 2.5l1.6 1.7M5 6.5v2l3 1.6M11 5.6v2.2L8 9.2" /><circle cx="8" cy="13" r="1.2" /></>,
 };
 
@@ -28,10 +30,10 @@ export function Icon({ name, size = 16 }: { name: string; size?: number }) {
 }
 
 // ---------- lightbar ----------
-export function LedBar({ input, small }: { input: BarInput; small?: boolean }) {
+export function LedBar({ input, small, big }: { input: BarInput; small?: boolean; big?: boolean }) {
   const px = barPixels(input);
   return (
-    <div className={`ledbar${small ? ' small' : ''}`} aria-hidden="true">
+    <div className={`ledbar${small ? ' small' : ''}${big ? ' big' : ''}${input.alert ? ' alert' : ''}`} aria-hidden="true">
       {px.map((p, k) => (
         <span key={k} className={`led${p.color ? ' lit' : ''}${p.anim ? ' ' + p.anim : ''}`} style={p.color ? ({ '--c': p.color } as CSSProperties) : undefined} />
       ))}
@@ -51,6 +53,8 @@ export function barInput(state: PitState, bay: number): BarInput {
     orderOn: (state.order.flags & 1) === 1,
     mark: state.marks[bay - 1],
     identify: state.identifyBay === bay,
+    escalated: view?.state === 'IDLE' && Date.now() - view.since >= 5 * 60 * 1000,
+    alert: state.alertBay === bay,
   };
 }
 

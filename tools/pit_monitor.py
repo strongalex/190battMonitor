@@ -20,8 +20,9 @@ import time
 
 BAUD = 57600
 FIELDS = ["tag", "time", "boot", "up_s", "bay", "charger", "bank", "state",
-          "volts", "amps", "pct", "ah", "charge_min", "full_min", "batt", "q", "v0"]
+          "volts", "amps", "pct", "ah", "charge_min", "full_min", "batt", "q", "v0", "ir_mohm"]
 FIELDS_V1 = 14  # firmware 1.x stopped at full_min
+FIELDS_V20 = 17  # firmware 2.0 stopped at v0
 NUM_BAYS = 15
 
 
@@ -31,13 +32,15 @@ def parse_line(line):
     if not line or line.startswith("#") or line.startswith("tag,"):
         return None
     parts = line.split(",")
-    if len(parts) not in (len(FIELDS), FIELDS_V1) or parts[0] not in ("E", "S", "L"):
+    if len(parts) not in (len(FIELDS), FIELDS_V20, FIELDS_V1) or parts[0] not in ("E", "S", "L"):
         return None
     if len(parts) == FIELDS_V1:
         parts += ["0", "-", "0"]
+    if len(parts) == FIELDS_V20:
+        parts += ["0"]
     row = dict(zip(FIELDS, parts))
     try:
-        for key in ("boot", "up_s", "bay", "charger", "bank", "pct", "charge_min", "full_min", "batt"):
+        for key in ("boot", "up_s", "bay", "charger", "bank", "pct", "charge_min", "full_min", "batt", "ir_mohm"):
             row[key] = int(row[key])
         for key in ("volts", "amps", "ah", "v0"):
             row[key] = float(row[key])

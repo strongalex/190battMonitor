@@ -1,14 +1,94 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatWhen, LedBar } from '../components/ui';
+import { EventCard, KeysCard } from '../components/EventSetup';
+import { formatWhen, LedBar, Switch } from '../components/ui';
 import { pit, PitState } from '../lib/pit';
+import { eventFor, planStore, usePlan } from '../lib/planStore';
+
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const hourLabel = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' });
+
+function EventSection() {
+  const plan = usePlan();
+  return (
+    <>
+      {!plan.sample && <KeysCard plan={plan} />}
+      <EventCard plan={plan} />
+    </>
+  );
+}
+
+function EffectsCard({ state }: { state: PitState }) {
+  const plan = usePlan();
+  const s = plan.settings;
+  const on = state.conn === 'on';
+  const info = eventFor(plan);
+  const quietOn = state.quietFrom !== state.quietTo;
+  const next = info?.next;
+  const mins = next?.time ? Math.round((next.time - Date.now()) / 60000) : null;
+  return (
+    <div className="card pad">
+      <h2>Rack effects</h2>
+      <div className="switch-row">
+        <div className="text">
+          <div className="title">Match alert</div>
+          <div className="hint">
+            A white light climbs the bar of the battery for our next match, starting {s.alertLeadMin} minutes before, until it is pulled.
+            {' '}{info ? (next ? `Next: ${next.label}${mins !== null ? `, ${mins > 0 ? `in about ${mins} min` : 'now'}` : ''}.` : 'No matches left.') : 'Needs an event loaded.'}
+          </div>
+        </div>
+        <Switch label="Match alert" on={s.alerts} onChange={(v) => planStore.update({ alerts: v })} />
+      </div>
+      {s.alerts && (
+        <div className="row" style={{ paddingBottom: 8 }}>
+          <span className="muted" style={{ fontSize: 12 }}>Start</span>
+          <select className="select" style={{ width: 120 }} value={s.alertLeadMin} onChange={(e) => planStore.update({ alertLeadMin: parseInt(e.target.value, 10) })} aria-label="Minutes before the match">
+            {[5, 10, 15, 20, 30].map((m) => <option key={m} value={m}>{m} min before</option>)}
+          </select>
+          <button type="button" className="btn small" disabled={!on || !state.order.next} onClick={() => void pit.alert(state.alertBay ? 0 : state.order.next, 60)}>
+            {state.alertBay ? 'Stop the alert' : 'Try it for a minute'}
+          </button>
+        </div>
+      )}
+      <div className="switch-row">
+        <div className="text">
+          <div className="title">Win celebration</div>
+          <div className="hint">The rack lights up crimson when we win. Needs The Blue Alliance for results.</div>
+        </div>
+        <button type="button" className="btn small" disabled={!on} onClick={() => void pit.celebrate()}>Play it</button>
+        <Switch label="Win celebration" on={s.wins} onChange={(v) => planStore.update({ wins: v })} />
+      </div>
+      <div className="switch-row">
+        <div className="text">
+          <div className="title">Quiet hours {state.quietNow && <span className="chip" style={{ marginLeft: 6 }}>Dimmed now</span>}</div>
+          <div className="hint">The rack dims overnight. It also dims after three hours with nothing charging, and wakes the moment anything changes.</div>
+        </div>
+        <Switch label="Quiet hours" on={quietOn} disabled={!on} onChange={(v) => void pit.setQuiet(v ? 22 : 0, v ? 6 : 0)} />
+      </div>
+      {quietOn && (
+        <div className="row" style={{ paddingBottom: 4 }}>
+          <span className="muted" style={{ fontSize: 12 }}>From</span>
+          <select className="select" style={{ width: 100 }} value={state.quietFrom} disabled={!on} aria-label="Quiet from" onChange={(e) => void pit.setQuiet(parseInt(e.target.value, 10), state.quietTo)}>
+            {HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+          </select>
+          <span className="muted" style={{ fontSize: 12 }}>to</span>
+          <select className="select" style={{ width: 100 }} value={state.quietTo} disabled={!on} aria-label="Quiet until" onChange={(e) => void pit.setQuiet(state.quietFrom, parseInt(e.target.value, 10))}>
+            {HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+          </select>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const KEY: { title: string; detail: string; input: Parameters<typeof LedBar>[0]['input'] }[] = [
   { title: 'All red', detail: 'Battery is in but not charging. Check the charger.', input: { state: 'IDLE', pct: 0, q: '-', orderOn: false, mark: 0, identify: false } },
+  { title: 'Red, blinking', detail: 'Not charging for over five minutes. Go and look.', input: { state: 'IDLE', pct: 0, q: '-', orderOn: false, mark: 0, identify: false, escalated: true } },
   { title: 'Yellow meter, top light blinking', detail: 'Charging. The bar fills as it goes.', input: { state: 'CHARGING', pct: 45, q: '-', orderOn: false, mark: 0, identify: false } },
   { title: 'Slow orange blink', detail: 'Nearly done. The current is tapering off.', input: { state: 'TAPER', pct: 90, q: '-', orderOn: false, mark: 0, identify: false } },
   { title: 'Solid green', detail: 'Full and ready.', input: { state: 'FULL', pct: 100, q: '-', orderOn: false, mark: 0, identify: false } },
   { title: 'One dim light', detail: 'Empty bay.', input: { state: 'EMPTY', pct: 0, q: '-', orderOn: false, mark: 0, identify: false } },
   { title: 'One blinking magenta light', detail: 'The sensor for this bay is not answering.', input: { state: 'FAULT', pct: 0, q: '-', orderOn: false, mark: 0, identify: false } },
+  { title: 'White light climbing the bar', detail: 'Match alert: take this battery to the robot.', input: { state: 'FULL', pct: 100, q: '-', orderOn: false, mark: 0, identify: false, alert: true } },
 ];
 
 export function MonitorView({ state }: { state: PitState }) {
@@ -88,6 +168,8 @@ export function MonitorView({ state }: { state: PitState }) {
         </div>
 
         <div className="stack" style={{ gap: 14 }}>
+          <EventSection />
+          <EffectsCard state={state} />
           <div className="card pad">
             <h2>What the lightbars mean</h2>
             <div className="legend">

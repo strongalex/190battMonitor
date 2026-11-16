@@ -1,10 +1,10 @@
 // Desktop shell. The page talks to the monitor through Web Serial; this
 // file opens the window, lets the page pick a serial port, and makes the
-// Match13 calls for the battery plan (see match13.cjs).
+// Match13 and The Blue Alliance calls (see apis.cjs).
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const match13 = require('./match13.cjs');
+const apis = require('./apis.cjs');
 
 const dev = process.argv.includes('--dev');
 const page = path.join(__dirname, '..', 'dist', 'index.html');
@@ -45,6 +45,8 @@ function createWindow() {
   // Only serial ports, and only for this app's own page.
   ses.setPermissionCheckHandler((_wc, permission) => permission === 'serial');
   ses.setDevicePermissionHandler((details) => details.deviceType === 'serial');
+  // the livestream may go full screen; nothing else is granted
+  ses.setPermissionRequestHandler((wc, permission, callback) => callback(wc === win?.webContents && permission === 'fullscreen'));
 
   ses.on('select-serial-port', (event, portList, _wc, callback) => {
     event.preventDefault();
@@ -62,6 +64,15 @@ function createWindow() {
     sendPorts();
   });
 
+  ses.webRequest.onBeforeSendHeaders(
+    { urls: ['https://www.youtube-nocookie.com/*', 'https://www.youtube.com/*'] },
+    (details, callback) => {
+      const headers = details.requestHeaders;
+      if (!headers.Referer) headers.Referer = 'https://github.com/strongalex/190battMonitor';
+      callback({ requestHeaders: headers });
+    },
+  );
+
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: 'deny' };
@@ -72,12 +83,39 @@ function createWindow() {
   win.on('closed', () => { win = null; });
 }
 
+// Twitch will not play inside another app's page, so streams can open in
+// a window of their own. Only YouTube and Twitch pages.
+ipcMain.on('stream:open', (_e, url) => {
+  let u;
+  try { u = new URL(String(url)); } catch { return; }
+  const hosts = ['www.twitch.tv', 'twitch.tv', 'www.youtube.com', 'youtube.com'];
+  if (u.protocol !== 'https:' || !hosts.includes(u.hostname)) return;
+  const w = new BrowserWindow({ width: 1280, height: 760, title: 'Livestream', autoHideMenuBar: true,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  w.loadURL(u.toString());
+});
+
+ipcMain.on('win:fullscreen', (_e, on) => {
+  if (win) win.setFullScreen(!!on);
+});
+
+// Reports and labels: print the page as it shows on paper, and save it.
+ipcMain.handle('pdf:save', async (e, name) => {
+  if (!win || e.sender !== win.webContents) return null;
+  const safe = String(name || 'Pit Batteries').replace(/[^\w .-]+/g, '').slice(0, 80) || 'Pit Batteries';
+  const pdf = await win.webContents.printToPDF({ printBackground: true, pageSize: 'Letter', margins: { marginType: 'default' } });
+  const r = await dialog.showSaveDialog(win, { defaultPath: `${safe}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, pdf);
+  return r.filePath;
+});
+
 ipcMain.on('serial:choose', (_e, portId) => {
   if (pickPort) pickPort(typeof portId === 'string' ? portId : '');
   pickPort = null;
 });
 
-match13.register(dev ? 'http://localhost:5190' : null);
+apis.register(dev ? 'http://localhost:5190' : null);
 
 app.whenReady().then(() => {
   if (!dev && !fs.existsSync(page)) {

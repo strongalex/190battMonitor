@@ -100,6 +100,7 @@ function Inspector({ state, bay, onClose }: { state: PitState; bay: number; onCl
             <div><div className="k">Time charging</div><div className="v">{duration(view.chargeMin)}</div></div>
             <div><div className="k">Came back at</div><div className="v">{volts(view.v0)}<small>V</small></div></div>
             <div><div className="k">Estimated charge</div><div className="v">{view.pct}<small>%</small></div></div>
+            <div><div className="k">Resistance, rough</div><div className="v">{view.ir || '–'}<small>mΩ</small></div></div>
           </div>
         </div>
       )}

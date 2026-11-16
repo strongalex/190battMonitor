@@ -47,6 +47,9 @@ struct Slot {
   uint8_t v0;        // voltage when plugged in, packed
   uint8_t rest;      // voltage after resting at full, packed
   uint8_t outS;      // seconds since the battery was pulled, while F_LEFT is set
+  uint8_t ir;        // milliohms at the start of charging, 0 = not measured
+  uint16_t v0mv;     // voltage when plugged in, full resolution, for the resistance reading
+  uint16_t stateS;   // seconds in the current state, stops at 65535
 };
 
 // Everything the pit PC app can change. Indexed by bay - 1. Saved to EEPROM.
@@ -57,6 +60,8 @@ struct Config {
   uint16_t used;            // one bit per bay, battery already used
   uint8_t flags;
   uint8_t brightness;
+  uint8_t quietFrom;        // quiet hours, by the clock; from == to means off
+  uint8_t quietTo;
 } __attribute__((packed));
 
 struct CheckpointSlot {
@@ -64,6 +69,7 @@ struct CheckpointSlot {
   uint16_t chargeMin;
   uint16_t fullMin;  // minutes at full plus one, 0 = not full
   uint8_t v0;
+  uint8_t ir;
 } __attribute__((packed));
 
 struct Checkpoint {
@@ -81,6 +87,7 @@ struct Session {
   uint16_t chargeMin;
   uint8_t v0;
   uint8_t rest;
+  uint8_t ir;
 } __attribute__((packed));
 
 struct Clock {
@@ -88,7 +95,7 @@ struct Clock {
 };
 
 // EEPROM layout. Config and checkpoint are stored twice, see saveBlock().
-const uint16_t EE_MAGIC = 0xB192;
+const uint16_t EE_MAGIC = 0xB193;
 const int EE_ADDR_MAGIC = 0;
 const int EE_ADDR_BOOT = 2;
 const int EE_ADDR_CFG = 4;
@@ -129,6 +136,13 @@ uint32_t liveUntil = 0;
 bool liveOn = false;
 uint8_t identifyBay = 0;
 uint32_t identifyUntil = 0;
+uint8_t alertBay = 0;          // match alert running on this bay, 0 = none
+uint32_t alertUntil = 0;
+bool qAlert = false;           // the alert ended on its own, print it
+uint32_t lastActivity = 0;     // clock time of the last state change or command
+bool quietNow = false;
+bool qSet = false;             // quiet changed, print the settings line
+uint8_t shownBrightness = 0;
 
 char cmdBuf[56];
 uint8_t cmdLen = 0;
@@ -406,6 +420,8 @@ void clearCounters(Slot &s) {
   s.pct = 0;
   s.v0 = 0;
   s.rest = 0;
+  s.ir = 0;
+  s.v0mv = 0;
   s.flags &= ~(F_CLEAR | F_FULLED | F_HELD);
 }
 
@@ -416,6 +432,8 @@ void setState(uint8_t n, uint8_t st) {
   if (s.flags & F_CLEAR) clearCounters(s);
   uint8_t was = s.state;
   s.state = st;
+  s.stateS = 0;
+  lastActivity = epoch;
 
   uint8_t bay = SENSOR_BAY[n] - 1;
   bool wasUsed = cfg.used & bayBit(bay);
@@ -426,6 +444,11 @@ void setState(uint8_t n, uint8_t st) {
     if (was == CHARGING || was == FULL || was == IDLE) {
       s.flags |= F_LEFT;
       s.outS = 0;
+    }
+    // they grabbed the battery the match alert was pointing at
+    if (alertBay == bay + 1) {
+      alertBay = 0;
+      qAlert = true;
     }
   } else if (st == CHARGING) {
     s.fullAt = 0;
@@ -488,6 +511,16 @@ void sampleSlot(uint8_t n, uint8_t addr, bool retry) {
   if (s.state == EMPTY && target != EMPTY && s.i < I_CHARGING && !(s.flags & (F_HELD | F_CLEAR))) {
     uint8_t p = packV(s.v);
     if (p > s.v0) s.v0 = p;
+    uint16_t mv = (uint16_t)constrain(s.v * 1000.0, 0.0, 20000.0);
+    if (mv > s.v0mv) s.v0mv = mv;
+  }
+
+  // Resistance, roughly: the voltage jump in the first instant the charger
+  // pushes full current. It includes the leads and connector, so compare a
+  // battery with its own past readings, ideally in the same bay.
+  if (!s.ir && s.v0mv && s.chargeSec == 0 && i >= I_BULK && !(s.flags & F_HELD)) {
+    float r = (v - s.v0mv / 1000.0) / i;
+    if (r > 0) s.ir = (uint8_t)constrain(r * 1000.0 + 0.5, 1.0, 255.0);
   }
 
   if (s.pending != s.state && now - s.pendingSince >= holdTime(s.state, s.pending)) {
@@ -536,6 +569,7 @@ void tick(bool retry) {
   if (dt >= 1 && dt <= 10) {
     integrate(dt);
     serviceGrace(dt);
+    for (uint8_t n = 0; n < NUM_SLOTS; n++) slots[n].stateS = (uint16_t)min((uint32_t)slots[n].stateS + dt, 65535UL);
   }
   epoch = t;
   if (rtcOk && epoch - lastBeat >= BEAT_S) {
@@ -543,6 +577,7 @@ void tick(bool retry) {
     writeBeat();
   }
   if (was != rtcOk) {
+    lastActivity = epoch;
     // time base changed, restart the full timers
     for (uint8_t n = 0; n < NUM_SLOTS; n++) {
       if (slots[n].state == FULL) slots[n].fullAt = epoch ? epoch : 1;
@@ -569,6 +604,7 @@ void saveCheckpoint() {
     c.chargeMin = (uint16_t)min(s.chargeSec / 60, 65000UL);
     if (s.state == FULL) c.fullMin = fullMinutes(s) + 1;
     c.v0 = s.v0;
+    c.ir = s.ir;
   }
   saveBlock(EE_ADDR_CP, &cp, sizeof(cp), cpSeq);
 }
@@ -587,6 +623,7 @@ void restoreCheckpoint() {
     s.ah = c.mah / 1000.0;
     s.chargeSec = (uint32_t)c.chargeMin * 60;
     s.v0 = c.v0;
+    s.ir = c.ir;
     s.flags |= F_HELD;
     if (c.fullMin) {
       s.fullAt = cp.epoch - (uint32_t)(c.fullMin - 1) * 60;
@@ -646,7 +683,7 @@ void printState(const Slot &s) {
 void comma() { Serial.print(','); }
 
 void printHeader() {
-  Serial.println(F("tag,time,boot,up_s,bay,charger,bank,state,volts,amps,pct,ah,charge_min,full_min,batt,q,v0"));
+  Serial.println(F("tag,time,boot,up_s,bay,charger,bank,state,volts,amps,pct,ah,charge_min,full_min,batt,q,v0,ir_mohm"));
 }
 
 void printStatus() {
@@ -691,12 +728,19 @@ void printConfig(uint8_t what) {
   if (what & 2) printOrder();
   if (what & 4) printBayList(F("# marks"), cfg.mark);
   if (what & 8) {
+    // # set,brightness,quiet from,quiet to,dimmed now
     Serial.print(F("# set,"));
-    Serial.println(cfg.brightness);
+    Serial.print(cfg.brightness);
+    comma();
+    Serial.print(cfg.quietFrom);
+    comma();
+    Serial.print(cfg.quietTo);
+    comma();
+    Serial.println(quietNow ? 1 : 0);
   }
 }
 
-// X,seq,end,batt,bay,full,ah,charge_min,v0,rest_v
+// X,seq,end,batt,bay,full,ah,charge_min,v0,rest_v,ir_mohm
 void printSession(const Session &r) {
   Serial.print(F("X,"));
   Serial.print(r.seq);
@@ -715,7 +759,9 @@ void printSession(const Session &r) {
   comma();
   Serial.print(unpackV(r.v0), 2);
   comma();
-  Serial.println(unpackV(r.rest), 2);
+  Serial.print(unpackV(r.rest), 2);
+  comma();
+  Serial.println(r.ir);
 }
 
 // ---------- sessions ----------
@@ -738,6 +784,7 @@ void endSession(uint8_t n) {
   r.chargeMin = (uint16_t)min(s.chargeSec / 60, 65000UL);
   r.v0 = s.v0;
   r.rest = s.rest;
+  r.ir = s.ir;
 
   // The record number goes in last. A half-written record is never valid.
   int addr = sessionAddr(r.seq);
@@ -787,7 +834,9 @@ void emitLine(char tag, uint8_t n) {
   if (cfg.rank[bay - 1]) q = (cfg.used & bayBit(bay - 1)) ? 'U' : (bay == nextBay ? 'N' : 'Q');
   Serial.print(q);
   comma();
-  Serial.println(unpackV(s.v0), 2);
+  Serial.print(unpackV(s.v0), 2);
+  comma();
+  Serial.println(s.ir);
 
   // the removal line carries the final counts, then they reset
   if (tag == 'E' && s.state == EMPTY && (s.flags & F_CLEAR)) {
@@ -802,6 +851,16 @@ void emitOne() {
   if (qOrder) {
     qOrder = false;
     printOrder();
+    return;
+  }
+  if (qAlert) {
+    qAlert = false;
+    Serial.println(F("# alert,0"));
+    return;
+  }
+  if (qSet) {
+    qSet = false;
+    printConfig(8);
     return;
   }
   if (hNext && !qEvent) {
@@ -928,8 +987,9 @@ void drawSlot(uint8_t n, uint32_t now) {
       break;
 
     case IDLE:
-      // battery connected but the charger is not charging it
-      fillBar(bay, h, COL_IDLE);
+      // battery connected but the charger is not charging it. Red that
+      // has lasted a while starts blinking so it does not blend in.
+      if (s.stateS < ESCALATE_S || (now / ESCALATE_BLINK_MS) % 2) fillBar(bay, h, COL_IDLE);
       break;
 
     default:
@@ -939,6 +999,34 @@ void drawSlot(uint8_t n, uint32_t now) {
   }
 
   if (marks) setBarPixel(bay, PIX_PER_BAR - 1, markColor(s, bay, now));
+
+  // Match alert: a white comet climbs the bar, over its normal colors, so
+  // the charge state still shows between passes.
+  if (alertBay == bay + 1) {
+    uint8_t head = (now / ALERT_STEP_MS) % (PIX_PER_BAR + 4);
+    for (uint8_t p = 0; p < PIX_PER_BAR; p++) {
+      uint8_t back = head - p;
+      if (head >= p && back < 3) setBarPixel(bay, p, dim(COL_ALERT, 255 >> (back * 2)));
+    }
+  }
+}
+
+// Seconds of quiet: overnight by the clock, or when nothing has charged or
+// changed for a long time. Anything that needs eyes wakes the rack up.
+bool computeQuiet() {
+  if (identifyBay || alertBay) return false;
+  bool night = false;
+  if (rtcOk && cfg.quietFrom != cfg.quietTo && cfg.quietFrom < 24 && cfg.quietTo < 24) {
+    uint8_t hr = clk.h;
+    night = cfg.quietFrom < cfg.quietTo ? (hr >= cfg.quietFrom && hr < cfg.quietTo)
+                                        : (hr >= cfg.quietFrom || hr < cfg.quietTo);
+  }
+  if (night) return true;
+  if (!QUIET_IDLE_S || epoch < lastActivity || epoch - lastActivity < QUIET_IDLE_S) return false;
+  for (uint8_t n = 0; n < NUM_SLOTS; n++) {
+    if (slots[n].state == CHARGING) return false;
+  }
+  return true;
 }
 
 // A crimson wave rolls across the rack, left to right and bottom to top,
@@ -966,6 +1054,33 @@ void startupAnimation() {
   strip.show();
 }
 
+// Three crimson fountains climb every bar at once with white tips, then
+// the rack flashes white and fades. About two and a half seconds.
+void winAnimation() {
+  for (uint8_t t = 0; t < 120; t++) {
+    uint8_t fade = t < 90 ? 255 : 255 - (t - 90) * 8;
+    for (uint8_t bay = 0; bay < NUM_SLOTS; bay++) {
+      uint8_t col = bay / (NUM_SLOTS / 3);
+      for (uint8_t p = 0; p < PIX_PER_BAR; p++) {
+        uint32_t c = 0;
+        if (t >= 72 && t < 80) {
+          c = 0xFFFFFF;  // the flash
+        } else if (t < 72) {
+          uint8_t phase = (uint8_t)(t + 24 - p * 2 - col * 3) % 24;
+          if (phase < 7) c = phase == 0 ? 0xFFFFFF : strip.Color(255, 20, 40);
+        } else {
+          c = strip.Color(255, 20, 40);
+        }
+        setBarPixel(bay, p, dim(c, fade));
+      }
+    }
+    strip.show();
+    delay(20);
+  }
+  strip.clear();
+  strip.show();
+}
+
 // ---------- serial commands ----------
 // ?                       print status
 // T 2026-11-12 14:30:00   set the clock
@@ -980,6 +1095,9 @@ void startupAnimation() {
 // B 60                    brightness 5 to 255
 // H 12                    replay saved sessions newer than number 12
 // Z                       play the startup animation
+// M 7 900                 match alert on bay 7 for 900 seconds, M 0 stops
+// W                       play the win celebration
+// Q 22 6                  quiet hours 22:00 to 06:00, Q 0 0 turns them off
 
 // next number in the command, or -1 at the end
 int16_t nextNum(char *&p) {
@@ -993,6 +1111,8 @@ void handleCommand() {
   char c = cmdBuf[0];
   char *p = cmdBuf + 1;
   uint32_t now = millis();
+  // polling does not count as someone using the rack
+  if (c != 'L' && c != '?' && c != 'G' && c != 'H') lastActivity = epoch;
 
   if (c == 'L') {
     if (!liveOn) Serial.println(F("# live on"));
@@ -1016,6 +1136,7 @@ void handleCommand() {
     if (ok) {
       rtcOk = rtcRead();
       epoch = rtcOk ? clockEpoch(clk) : now / 1000;
+      lastActivity = epoch;  // a new clock is not hours of idling
       for (uint8_t n = 0; n < NUM_SLOTS; n++) {
         if (slots[n].state == FULL) slots[n].fullAt = epoch;
       }
@@ -1078,10 +1199,32 @@ void handleCommand() {
     int16_t b = nextNum(p);
     if (b >= 0) {
       cfg.brightness = (uint8_t)constrain(b, 5, 255);
-      strip.setBrightness(cfg.brightness);
       cfgDirty = true;
     }
     printConfig(8);
+  } else if (c == 'Q') {
+    int16_t from = nextNum(p);
+    int16_t to = nextNum(p);
+    if (from >= 0 && from <= 23 && to >= 0 && to <= 23) {
+      cfg.quietFrom = (uint8_t)from;
+      cfg.quietTo = (uint8_t)to;
+      cfgDirty = true;
+      quietNow = computeQuiet();
+    }
+    printConfig(8);
+  } else if (c == 'M') {
+    int16_t bay = nextNum(p);
+    int16_t secs = nextNum(p);
+    if (bay >= 0 && bay <= NUM_SLOTS) {
+      alertBay = (uint8_t)bay;
+      alertUntil = now + (uint32_t)(secs > 0 ? min(secs, (int16_t)ALERT_MAX_S) : 900) * 1000UL;
+    }
+    qAlert = false;
+    Serial.print(F("# alert,"));
+    Serial.println(alertBay);
+  } else if (c == 'W') {
+    Serial.println(F("# win"));
+    winAnimation();
   } else if (c == 'H') {
     int16_t from = nextNum(p);
     uint16_t oldest = sessSeq > SESSION_SLOTS ? sessSeq - SESSION_SLOTS + 1 : 1;
@@ -1148,6 +1291,7 @@ void setup() {
 
   strip.begin();
   strip.setBrightness(cfg.brightness);
+  shownBrightness = cfg.brightness;
   strip.show();
   if (STARTUP_ANIMATION && coldBoot()) startupAnimation();
 
@@ -1159,6 +1303,7 @@ void setup() {
 
   rtcOk = rtcRead();
   epoch = rtcOk ? clockEpoch(clk) : 0;
+  lastActivity = epoch;
 
   delay(50);  // let the INA260s finish a first conversion
   sampleAll(true);
@@ -1190,6 +1335,20 @@ void loop() {
   }
 
   if (identifyBay && (int32_t)(now - identifyUntil) >= 0) identifyBay = 0;
+  if (alertBay && (int32_t)(now - alertUntil) >= 0) {
+    alertBay = 0;
+    qAlert = true;
+  }
+  bool q = computeQuiet();
+  if (q != quietNow) {
+    quietNow = q;
+    qSet = true;
+  }
+  uint8_t bright = quietNow ? max(5, cfg.brightness / QUIET_DIV) : cfg.brightness;
+  if (bright != shownBrightness) {
+    shownBrightness = bright;
+    strip.setBrightness(bright);
+  }
 
   // show() blocks interrupts and would drop serial bytes, so hold the
   // frame while a command is arriving
