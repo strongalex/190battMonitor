@@ -4,6 +4,8 @@ import { Battery, batteryStats, LEVEL_LABEL, StoredSession } from '../lib/health
 import { describeState } from '../lib/lights';
 import { bayOf, pit, PitState } from '../lib/pit';
 import { NUM_BAYS } from '../lib/protocol';
+import { runsFor, usePlan } from '../lib/planStore';
+import { MatchRunsTable, SessionTable } from '../components/tables';
 
 function points(sessions: StoredSession[], pick: (s: StoredSession) => number): ChartPoint[] {
   const timed = sessions.every((s) => s.end);
@@ -13,48 +15,12 @@ function points(sessions: StoredSession[], pick: (s: StoredSession) => number): 
     .map(({ s, k }) => ({ x: timed ? new Date(s.end).getTime() : k, y: pick(s), label: formatWhen(s.end) }));
 }
 
-export function SessionTable({ sessions, state, showBattery, onDelete, tall }: { sessions: StoredSession[]; state: PitState; showBattery?: boolean; onDelete?: (key: string) => void; tall?: boolean }) {
-  const name = (id: number) => (id ? state.catalog.find((b) => b.id === id)?.name ?? `Battery #${id}` : 'Unassigned');
-  return (
-    <div className={`table-wrap${tall ? ' tall' : ''}`}>
-      <table className="t">
-        <thead>
-          <tr>
-            <th>Left the rack</th>
-            {showBattery && <th>Battery</th>}
-            <th>Bay</th>
-            <th className="r">Charge put in</th>
-            <th className="r">Time charging</th>
-            <th className="r">Came back at</th>
-            <th className="r">Rested at</th>
-            <th className="r">Resistance</th>
-            <th>Finished</th>
-            {onDelete && <th />}
-          </tr>
-        </thead>
-        <tbody>
-          {[...sessions].reverse().map((s) => (
-            <tr key={s.key}>
-              <td>{formatWhen(s.end)}</td>
-              {showBattery && <td>{name(s.batt)}</td>}
-              <td>{s.bay}</td>
-              <td className="r">{s.ah.toFixed(2)} Ah</td>
-              <td className="r">{s.chargeMin} min</td>
-              <td className={`r${s.v0 > 0 ? '' : ' dim'}`}>{volts(s.v0)}{s.v0 > 0 ? ' V' : ''}</td>
-              <td className={`r${s.restV > 0 ? '' : ' dim'}`}>{volts(s.restV)}{s.restV > 0 ? ' V' : ''}</td>
-              <td className={`r${s.ir ? '' : ' dim'}`}>{s.ir ? `${s.ir} mΩ` : '–'}</td>
-              <td>{s.full ? 'Full' : 'Pulled early'}</td>
-              {onDelete && <td className="r"><button type="button" className="btn small quiet" onClick={() => onDelete(s.key)}>Remove</button></td>}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
 
 function Detail({ state, battery }: { state: PitState; battery: Battery }) {
   const stats = batteryStats(battery, state.sessions);
+  const plan = usePlan();
+  const runs = runsFor(plan, state).filter((r) => r.batt === battery.id);
+  const isBackup = plan.settings.backups.includes(battery.id);
   const bay = bayOf(state, battery.id);
   const view = bay ? state.bays[bay - 1] : null;
   const on = state.conn === 'on';
@@ -87,6 +53,7 @@ function Detail({ state, battery }: { state: PitState; battery: Battery }) {
         </label>
         <div className="row">
           <span className="chip accent">ID {battery.id}</span>
+          {isBackup && <span className="chip">Cart backup</span>}
           {bay > 0 && view && <span className="chip"><span className={`dot tone-${describeState(view.state, view.pct, view.fullMin).tone}`} />Bay {bay} · {describeState(view.state, view.pct, view.fullMin).label}</span>}
           <span style={{ flex: 1 }} />
           <button type="button" className="btn" onClick={() => pit.updateBattery(battery.id, { retired: !battery.retired })}>{battery.retired ? 'Bring back into service' : 'Retire'}</button>
@@ -132,6 +99,13 @@ function Detail({ state, battery }: { state: PitState; battery: Battery }) {
           <LineChart points={points(stats.sessions, (s) => s.ir ?? 0)} unit="mΩ" digits={0} />
         </div>
       </div>
+
+      {runs.length > 0 && (
+        <div className="card">
+          <div className="card-head"><h2>Matches run <small className="muted" style={{ fontWeight: 400 }}>{runs.length}</small></h2></div>
+          <MatchRunsTable runs={runs} state={state} showBattery={false} />
+        </div>
+      )}
 
       <div className="card">
         <div className="card-head"><h2>Sessions <small className="muted" style={{ fontWeight: 400 }}>{stats.sessions.length}</small></h2></div>

@@ -1,6 +1,7 @@
 // The Blue Alliance (thebluealliance.com): real schedule times, results and
 // rankings. Like Match13, the desktop shell makes the calls and holds the key.
 import { EVENT_KEY, M13Bridge, M13Error, M13Reply, sampleEvent, SAMPLE_EVENT } from './match13';
+import { Stream, streamsFromWebcasts } from './streams';
 
 export interface TbaMatch {
   key: string;
@@ -28,6 +29,7 @@ export interface TbaEvent {
   name: string;
   matches: TbaMatch[];
   rankings: TbaRank[];
+  streams: Stream[];         // the event's listed webcasts
 }
 
 function explain(r: M13Reply): string {
@@ -97,15 +99,16 @@ export function readTbaRankings(body: unknown): TbaRank[] {
 export async function fetchTbaEvent(bridge: M13Bridge, eventKey: string): Promise<TbaEvent> {
   if (!EVENT_KEY.test(eventKey)) throw new M13Error('An event key looks like 2026mabos: the year, then the event code.');
   const [info, matches, ranks] = await Promise.all([
-    bridge.get(`/api/v3/event/${eventKey}/simple`),
+    bridge.get(`/api/v3/event/${eventKey}`),
     bridge.get(`/api/v3/event/${eventKey}/matches/simple`),
     bridge.get(`/api/v3/event/${eventKey}/rankings`),
   ]);
   for (const r of [info, matches]) if (r.status !== 200) throw new M13Error(explain(r));
-  const name = (info.body as { short_name?: unknown; name?: unknown } | null);
+  const name = (info.body as { short_name?: unknown; name?: unknown; webcasts?: unknown } | null);
   return {
     eventKey,
     name: typeof name?.name === 'string' ? name.name : eventKey,
+    streams: streamsFromWebcasts(name?.webcasts),
     matches: readTbaMatches(matches.body),
     rankings: ranks.status === 200 ? readTbaRankings(ranks.body) : [],
   };
@@ -169,5 +172,5 @@ export function sampleTba(now = Date.now(), team = 190): TbaEvent {
     .map(([t, r]) => ({ team: t, wins: r.w, losses: r.l, ties: r.t, rp: Math.round((r.rp / Math.max(1, r.played)) * 100) / 100 }))
     .sort((a, b) => (b.rp ?? 0) - (a.rp ?? 0) || b.wins - a.wins)
     .map((r, k) => ({ rank: k + 1, ...r }));
-  return { eventKey: SAMPLE_EVENT, name: 'Sample District Event', matches, rankings };
+  return { eventKey: SAMPLE_EVENT, name: 'Sample District Event', matches, rankings, streams: [] };
 }

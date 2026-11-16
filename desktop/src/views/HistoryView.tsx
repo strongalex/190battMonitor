@@ -1,5 +1,11 @@
 import { useRef, useState } from 'react';
-import { SessionTable } from './BatteriesView';
+import { MatchRunsTable, SessionTable } from '../components/tables';
+import { MatchRun } from '../lib/matchLog';
+import { runsFor, usePlan } from '../lib/planStore';
+
+const done = (runs: MatchRun[]) => runs.filter((r) => r.usedAh !== null && !r.inProgress).map((r) => r.usedAh!);
+const avgUsed = (runs: MatchRun[]) => { const d = done(runs); return d.length ? (d.reduce((a, b) => a + b, 0) / d.length).toFixed(2) : '–'; };
+const maxUsed = (runs: MatchRun[]) => { const d = done(runs); return d.length ? Math.max(...d).toFixed(2) : '–'; };
 import { pit, PitState } from '../lib/pit';
 
 function download(name: string, text: string, type: string) {
@@ -11,7 +17,11 @@ function download(name: string, text: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+
 export function HistoryView({ state, notify }: { state: PitState; notify: (text: string) => void }) {
+  const plan = usePlan();
+  const [tab, setTab] = useState<'sessions' | 'matches'>('sessions');
+  const runs = runsFor(plan, state);
   const [filter, setFilter] = useState(-1); // -1 = everything, 0 = unassigned
   const logInput = useRef<HTMLInputElement>(null);
   const backupInput = useRef<HTMLInputElement>(null);
@@ -74,6 +84,28 @@ export function HistoryView({ state, notify }: { state: PitState; notify: (text:
         <button type="button" className="btn" onClick={() => backupInput.current?.click()}>Restore…</button>
       </div>
 
+      <div className="segmented" style={{ width: 260, marginBottom: 14 }} role="radiogroup" aria-label="What to show">
+        <button type="button" role="radio" aria-checked={tab === 'sessions'} className={tab === 'sessions' ? 'on' : ''} onClick={() => setTab('sessions')}>Charge sessions</button>
+        <button type="button" role="radio" aria-checked={tab === 'matches'} className={tab === 'matches' ? 'on' : ''} onClick={() => setTab('matches')}>Matches</button>
+      </div>
+
+      {tab === 'matches' ? (
+        <>
+          <div className="tiles" style={{ marginBottom: 14 }}>
+            <div className="card tile"><div className="k">Matches tracked</div><div className="v">{runs.length}</div></div>
+            <div className="card tile"><div className="k">Average used per match</div><div className="v">{avgUsed(runs)}<small>Ah</small></div></div>
+            <div className="card tile"><div className="k">Most used in one match</div><div className="v">{maxUsed(runs)}<small>Ah</small></div></div>
+          </div>
+          <div className="card">
+            {runs.length ? <MatchRunsTable runs={filter < 0 ? runs : runs.filter((r) => r.batt === filter)} state={state} /> : (
+              <div className="empty-note">
+                <b>No matches tracked yet</b><br />
+                With an event loaded and the monitor connected, each of our matches is tied to the battery pulled for it. The charge put back afterwards shows what the match used.
+              </div>
+            )}
+          </div>
+        </>
+      ) : (<>
       <div className="tiles" style={{ marginBottom: 14 }}>
         <div className="card tile"><div className="k">Sessions</div><div className="v">{sessions.length}</div></div>
         <div className="card tile"><div className="k">Charge put in</div><div className="v">{totalAh.toFixed(0)}<small>Ah</small></div></div>
@@ -91,6 +123,7 @@ export function HistoryView({ state, notify }: { state: PitState; notify: (text:
           </div>
         )}
       </div>
+      </>)}
     </>
   );
 }

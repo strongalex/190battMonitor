@@ -21,7 +21,7 @@ const SERVICES = {
     keyFormat: /^[A-Za-z0-9]{20,128}$/,
     header: (key) => ({ 'X-TBA-Auth-Key': key }),
     routes: [
-      new RegExp(`^/api/v3/event/${EVENT}/(simple|matches/simple|rankings)$`),
+      new RegExp(`^/api/v3/event/${EVENT}(/simple|/matches/simple|/rankings)?$`),
       /^\/api\/v3\/team\/frc\d{1,5}\/events\/\d{4}\/keys$/,
     ],
   },

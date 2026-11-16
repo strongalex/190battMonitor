@@ -6,6 +6,9 @@ import { HistoryView } from './views/HistoryView';
 import { MonitorView } from './views/MonitorView';
 import { OrderView } from './views/OrderView';
 import { RackView } from './views/RackView';
+import { TvView } from './views/TvView';
+import { planStore } from './lib/planStore';
+import { load, save } from './lib/storage';
 
 type Page = 'rack' | 'order' | 'batteries' | 'history' | 'monitor';
 
@@ -42,9 +45,23 @@ export function App() {
   const [page, setPage] = useState<Page>('rack');
   const [note, setNote] = useState<string | null>(null);
 
-  // pick the monitor back up on launch and whenever it is plugged in
+  // TV mode comes back on its own after a restart
+  const [tv, setTv] = useState(() => load<boolean>('pit190.tv', false));
+  const openTv = (on: boolean) => {
+    setTv(on);
+    save('pit190.tv', on);
+    window.pitShell?.setFullScreen?.(on);
+    if (!window.pitShell && on) void document.documentElement.requestFullscreen?.().catch(() => undefined);
+    if (!window.pitShell && !on && document.fullscreenElement) void document.exitFullscreen();
+  };
+  useEffect(() => {
+    if (tv) window.pitShell?.setFullScreen?.(true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // pick the monitor and the event back up on launch, and the monitor whenever it is plugged in
   useEffect(() => {
     void pit.connect(false);
+    void planStore.resume();
     if (!pit.serialSupported) return;
     const onPlug = () => void pit.connect(false);
     navigator.serial.addEventListener('connect', onPlug);
@@ -80,6 +97,10 @@ export function App() {
           </button>
         ))}
         <div className="sidebar-space" />
+        <button type="button" className="nav-item" onClick={() => openTv(true)}>
+          <Icon name="tv" />
+          TV mode
+        </button>
         <div className="conn">
           <div className="conn-row">
             <span className={`conn-dot${state.conn === 'on' ? (state.demo ? ' demo' : ' on') : state.conn === 'connecting' ? ' busy' : ''}`} />
@@ -103,6 +124,8 @@ export function App() {
           {page === 'monitor' && <MonitorView state={state} />}
         </div>
       </main>
+
+      {tv && <TvView state={state} onExit={() => openTv(false)} />}
 
       {state.portChoices && (
         <div className="scrim" role="dialog" aria-label="Choose a port">

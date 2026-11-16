@@ -6,6 +6,7 @@ import { batteryIn, batteryLabel, nextBay, pit, PitState } from '../lib/pit';
 import { FLAG_ORDER, FLAG_RECYCLE, FLAG_SKIP, NUM_BAYS, OrderItem } from '../lib/protocol';
 import { planStore, usePlan } from '../lib/planStore';
 import { PlanView } from './PlanView';
+import { BackupsCard } from '../components/EventSetup';
 
 /** Rested, full batteries first, then whatever is closest to done. Suspect batteries go last. Cart backups stay out. */
 function suggestOrder(state: PitState): OrderItem[] {
@@ -51,6 +52,7 @@ export function OrderView({ state }: { state: PitState }) {
 
 /** The plain, hand-built order. */
 function OrderList({ state }: { state: PitState }) {
+  const planState = usePlan();
   const on = state.conn === 'on';
   const items = state.order.items;
   const next = nextBay(state);
@@ -182,6 +184,8 @@ function OrderList({ state }: { state: PitState }) {
               </div>
             )}
           </div>
+
+          <BackupsCard plan={planState} state={state} />
 
           <div className="card pad">
             <h2>What the top light means</h2>

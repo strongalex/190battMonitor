@@ -415,3 +415,12 @@ table.t td.dim { color: var(--text-3); }
 
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
+
+/* ---------- event setup ---------- */
+.key-row { padding: 8px 0; border-top: 1px solid var(--line); }
+.key-row:first-of-type { border-top: 0; }
+.event-status { color: var(--text-3); font-size: 11px; margin-top: 8px; }
+.event-status.offline { color: var(--warn); font-weight: 600; }
+.backup-row { display: flex; gap: 10px; align-items: flex-start; }
+.backup-slot { width: 22px; height: 22px; border-radius: 6px; background: var(--surface-2); color: var(--text-2);
+  font-weight: 700; font-size: 12px; display: grid; place-items: center; flex: none; margin-top: 4px; }

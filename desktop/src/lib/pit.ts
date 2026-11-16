@@ -71,6 +71,8 @@ interface Shell {
   match13?: import('./match13').M13Bridge;
   tba?: import('./match13').M13Bridge;
   savePdf?: (name: string) => Promise<string | null>;
+  setFullScreen?: (on: boolean) => void;
+  openStream?: (url: string) => void;
   onPortList(cb: (ports: PortChoice[]) => void): void;
   choosePort(portId: string): void;
 }

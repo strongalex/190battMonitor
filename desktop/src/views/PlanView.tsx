@@ -4,7 +4,8 @@ import { LEVEL_LABEL } from '../lib/health';
 import { describeState } from '../lib/lights';
 import { bayOf, PitState } from '../lib/pit';
 import { OurMatch, Plan, PLAYOFF_BREAK_MIN, Strength } from '../lib/plan';
-import { planFor, planStore, PlanState, usePlan } from '../lib/planStore';
+import { planFor, planStore, usePlan } from '../lib/planStore';
+import { BackupsCard, EventCard, KeysCard } from '../components/EventSetup';
 
 function when(minutes: number): string {
   if (minutes <= 0) return 'Up next';
@@ -15,11 +16,6 @@ function when(minutes: number): string {
   return m ? `≈ ${h}h ${m}m` : `≈ ${h}h`;
 }
 
-function ago(t: number | null): string {
-  if (!t) return '';
-  const s = Math.round((Date.now() - t) / 1000);
-  return s < 60 ? 'just now' : `${Math.round(s / 60)} min ago`;
-}
 
 function WinChance({ p }: { p: number }) {
   const pct = Math.round(p * 100);
@@ -37,80 +33,6 @@ function StrengthBar({ s }: { s: Strength }) {
     <div className="meter strength" aria-label={`Strength ${s.score} of 100`}>
       <span style={{ width: `${s.score}%` }} />
     </div>
-  );
-}
-
-function KeyCard({ plan }: { plan: PlanState }) {
-  const [key, setKey] = useState('');
-  if (!planStore.canCallMatch13) {
-    return (
-      <div className="card pad stack">
-        <h2 style={{ margin: 0 }}>Match13</h2>
-        <div className="muted">Match13 only answers apps, not web pages, so live match data needs the desktop app. The sample event works here.</div>
-      </div>
-    );
-  }
-  if (plan.keySaved) {
-    return (
-      <div className="card pad row">
-        <span className="dot tone-ready" />
-        <span style={{ flex: 1 }}>Match13 API key saved on this computer</span>
-        <button type="button" className="btn small quiet" onClick={() => void planStore.removeKey()}>Remove</button>
-      </div>
-    );
-  }
-  return (
-    <form className="card pad stack" onSubmit={(e) => { e.preventDefault(); void planStore.saveKey(key).then((ok) => ok && setKey('')); }}>
-      <h2 style={{ margin: 0 }}>Connect to Match13</h2>
-      <div className="muted">
-        Make an API key on your <a href="https://www.match13.com/account" target="_blank" rel="noreferrer">match13.com account page</a> and paste it here.
-        It is stored encrypted on this computer and only sent to Match13.
-      </div>
-      <div className="row" style={{ flexWrap: 'nowrap' }}>
-        <input className="input" type="password" autoComplete="off" spellCheck={false} placeholder="m13_live_…" value={key} onChange={(e) => setKey(e.target.value)} />
-        <button type="submit" className="btn primary" disabled={!key.trim()}>Save key</button>
-      </div>
-    </form>
-  );
-}
-
-function EventCard({ plan }: { plan: PlanState }) {
-  const s = plan.settings;
-  const [eventKey, setEventKey] = useState(s.eventKey);
-  useEffect(() => setEventKey(s.eventKey), [s.eventKey]);
-  const live = planStore.canCallMatch13 && plan.keySaved;
-
-  if (plan.sample) {
-    return (
-      <div className="card pad row">
-        <span className="chip accent">Sample event</span>
-        <span className="muted" style={{ flex: 1 }}>Made-up matches for trying the planner. Nothing here is real.</span>
-        <button type="button" className="btn" onClick={() => planStore.closeSample()}>Close the sample</button>
-      </div>
-    );
-  }
-
-  return (
-    <form className="card pad" onSubmit={(e) => { e.preventDefault(); void planStore.load(eventKey); }}>
-      <div className="plan-event">
-        <label className="field"><span>Team</span>
-          <input className="input num" type="number" min={1} max={20000} value={s.team}
-            onChange={(e) => planStore.update({ team: parseInt(e.target.value, 10) || 190 })} />
-        </label>
-        <label className="field grow"><span>Event key</span>
-          <input className="input" list="plan-events" placeholder="2026mabos" spellCheck={false} value={eventKey}
-            onChange={(e) => setEventKey(e.target.value.trim().toLowerCase())} />
-          <datalist id="plan-events">{plan.events.map((k) => <option key={k} value={k} />)}</datalist>
-        </label>
-        <button type="submit" className="btn primary" disabled={!live || plan.busy || !eventKey}>{plan.busy ? 'Loading…' : plan.data ? 'Refresh' : 'Load matches'}</button>
-        <button type="button" className="btn" disabled={!live || plan.busy} onClick={() => void planStore.findEvents()}>Find {s.team}'s events</button>
-        <button type="button" className="btn quiet" onClick={() => void planStore.openSample()}>Try a sample event</button>
-      </div>
-      <div className="faint" style={{ fontSize: 11, marginTop: 8 }}>
-        {plan.data ? `Loaded ${ago(plan.loadedAt)} · refreshes every 2 minutes` : 'The event key is the one The Blue Alliance uses: the year, then the event code.'}
-        {plan.remaining ? ` · ${plan.remaining} Match13 requests left this minute` : ''}
-      </div>
-    </form>
   );
 }
 
@@ -179,7 +101,7 @@ export function PlanView({ state }: { state: PitState }) {
   return (
     <>
       <div className="stack" style={{ gap: 12, marginBottom: 14 }}>
-        {!planState.sample && <KeyCard plan={planState} />}
+        {!planState.sample && <KeysCard plan={planState} />}
         <EventCard plan={planState} />
         {planState.error && <div className="card pad plan-error">{planState.error}</div>}
       </div>
@@ -277,6 +199,8 @@ export function PlanView({ state }: { state: PitState }) {
               )}
             </div>
 
+            <BackupsCard plan={planState} state={state} />
+
             <div className="card pad stack">
               <h2 style={{ margin: 0 }}>How to plan</h2>
               <div className="segmented" role="radiogroup" aria-label="Which matches get the strongest batteries">
@@ -315,6 +239,7 @@ export function PlanView({ state }: { state: PitState }) {
                 <div className="list">
                   {plan.strengths.map((b, k) => {
                     const out = s.excluded.includes(b.id);
+                    const backup = s.backups.includes(b.id);
                     return (
                       <div key={b.id} className={`item strength-item${out ? ' is-used' : ''}`}>
                         <span className="rank">{k + 1}</span>
@@ -326,7 +251,7 @@ export function PlanView({ state }: { state: PitState }) {
                             <span className="num muted" style={{ fontSize: 12 }}>{b.score}</span>
                           </div>
                           <StrengthBar s={b} />
-                          <div className="where">{out ? 'Left out of the plan' : `${plan.uses.get(b.id) ?? 0} match${plan.uses.get(b.id) === 1 ? '' : 'es'} · ${b.why}`}</div>
+                          <div className="where">{backup ? `Cart backup · ${b.why}` : out ? 'Left out of the plan' : `${plan.uses.get(b.id) ?? 0} match${plan.uses.get(b.id) === 1 ? '' : 'es'} · ${b.why}`}</div>
                         </div>
                         <Switch label={`Use ${b.name} in the plan`} on={!out} onChange={() => planStore.toggleExcluded(b.id)} />
                       </div>
@@ -342,7 +267,14 @@ export function PlanView({ state }: { state: PitState }) {
         </div>
       )}
 
-      {!plan && !planState.busy && (
+      {!plan && !planState.busy && planState.tba && (
+        <div className="card empty-note">
+          <b>The match plan needs Match13</b><br />
+          The Blue Alliance gives times and results, but not how hard each match will be. Save a Match13 key above to plan batteries.
+        </div>
+      )}
+
+      {!plan && !planState.busy && !planState.tba && (
         <div className="card empty-note">
           <b>No event loaded</b><br />
           Load an event to see {s.team}'s matches, how hard each one looks, and which battery to use for each.
