@@ -19,7 +19,7 @@ Treat every threshold and timing value as a starting guess until someone watches
 
 The chargers sit at the back of the battery rack, so nobody can see their status lights. This system puts a lightbar beside each of the 15 battery bays. Each bar shows whether that battery is charging, how far along it is, and when it is ready.
 
-During a competition the top light of each bar can also show the match order: light blue on the battery to use next, yellow on batteries already used.
+During a competition the top light of each bar can also show the match order: light blue on the battery to use next, purple on batteries already used.
 
 It keeps a log on a microSD card. A desktop app on the pit PC can plug in over USB to watch the rack, say which battery is in which bay, set the match order, and keep a history for each battery.
 
@@ -215,7 +215,7 @@ Every command that changes something answers with a line showing the new state. 
 | `G` | Print all stored settings | The four lines below |
 | `A 7 12` | Battery 12 is now in bay 7. Id 0 clears the bay. A battery can only be in one bay. | `# bays,` then 15 ids |
 | `O 3,7u,1` | Set the match order by bay. `u` marks a bay as used. `O` alone clears it. | `# order,flags,next bay,` then the list |
-| `F 1` | Flags. 1 = order lights on. 2 = a used battery rejoins the order when full. 3 = both. | `# order,...` |
+| `F 1` | Flags, added together. 1 = order lights on. 2 = a used battery rejoins the order when full. 4 = the next light skips batteries that are not full. | `# order,...` |
 | `C 7 6` | Manual mark on bay 7 in color 6. Color 0 turns it off. Bay 0 means every bay. | `# marks,` then 15 colors |
 | `B 60` | Brightness, 5 to 255 | `# set,60` |
 | `H 12` | Replay stored sessions newer than number 12 | `X` lines, then `# sessions,` and the newest number |
@@ -254,7 +254,7 @@ Each data line is a complete CSV record.
 | q | Place in the match order. `-` not in it, `Q` waiting, `N` next, `U` used |
 | v0 | Voltage when the battery was plugged in, before the charger started. 0.00 if not caught |
 
-Lines starting with `#` are status messages and answers to commands. They record every change to the battery ids and the match order.
+Lines starting with `#` are status messages and answers to commands. They record every change to the battery ids and the match order, and a `# order` line each time the light blue moves.
 
 Charging bays log every 30 seconds. Every occupied bay logs every 5 minutes. Every state change logs right away. The line written when a battery is removed carries its final counts.
 
@@ -294,7 +294,17 @@ npm install
 npm run app
 ```
 
-`npm run dist` builds an installer into `desktop/release`. `npm run dev` serves the page at http://localhost:5190 for Chrome or Edge.
+**Desktop shortcut on Windows**
+
+Once, from the `desktop` folder:
+
+```
+npm run shortcut
+```
+
+This puts "Pit Batteries" on the desktop and in the Start menu. It opens the app with no terminal. Opening it again while it is running brings the window forward instead of starting a second copy. After pulling new code, run `npm run build` once so the shortcut opens the new version.
+
+`npm run dist` builds a standalone installer into `desktop/release` instead, which also makes a desktop shortcut and does not need Node.js on the PC it is installed on. Build it on Windows. `npm run dev` serves the page at http://localhost:5190 for Chrome or Edge.
 
 Plug the monitor into the PC and press Connect. The app finds the monitor again by itself the next time. It sets the monitor's clock on every connect.
 
@@ -305,7 +315,7 @@ To try it with nothing plugged in, press "Try the demo rack". The demo runs sixt
 | Screen | Use |
 |---|---|
 | Rack | The 15 bays as they sit on the rack, with the same lights. Click a bay to choose its battery, see live voltage and current, blink its bar, or set a mark light. |
-| Match Order | Build the order for the day. Drag to reorder, mark batteries used, or let the app suggest an order. Switch the order lights on and off. |
+| Match Order | Build the order for the day. Drag to reorder, mark batteries used, or let the app suggest an order. Switch the order lights, skipping, and reuse on and off. |
 | Batteries | The catalog. One entry per battery with name, year, notes, and where it is. Shows charge history, trends, and warning signals for each. |
 | History | Every finished session. Import SD card logs, export CSV, back up and restore. |
 | Monitor | Connection details, brightness, clock, a key to the lights, and a serial log with a command box. |
@@ -324,15 +334,18 @@ Use History, Back up, to move the catalog and history to another PC.
 **Match order**
 
 1. Put batteries in the order on the Match Order screen. Position 1 is used first.
-2. Switch on "Show the order on the rack". Each bar now uses its lower six pixels for charge status. The top pixel is the order light, and the one below it stays dark.
+2. Switch on "Show the order on the rack". Each bar in the order now uses its lower seven pixels for charge status and its top pixel as the order light. Bars not in the order keep all eight pixels for charging.
 3. The first battery in the order that is in its bay gets a pulsing light blue pixel.
-4. Pulling a battery that is in the order marks it used and the light blue moves on. This happens in the monitor, so it works with the PC unplugged.
-5. When the battery comes back to its bay it shows a yellow pixel above its charge meter.
-6. "Reset used" on the Match Order screen clears the yellow marks. With "Reuse batteries once they are full again" switched on, a used battery clears itself and joins the back of the line when it finishes charging.
+4. Pulling that battery moves the light blue on straight away.
+5. A battery in the order counts as used once it has been out of its bay for one minute. Pulling one and putting it back within the minute does not use it. This all happens in the monitor, so it works with the PC unplugged.
+6. When a used battery comes back to its bay it shows a purple pixel above its charge meter.
+7. "Reset used" on the Match Order screen clears the purple marks. With "Reuse batteries once they are full again" switched on, a used battery clears itself and joins the back of the line when it finishes charging.
 
-The light blue follows the order strictly. If the next battery is still charging, the bar under the blue pixel shows that, and the app shows a "not full yet" warning.
+**Strict or skip.** By default the light blue follows the order strictly. If the next battery is still charging, the bar under the blue pixel shows that, and the app shows a "not full yet" warning. With "Skip batteries that are not full yet" switched on, the light goes to the first full battery in the order instead. If none are full, it falls back to the first one in the rack.
 
-A manual mark light set from the Rack screen takes over the top pixel of that bar until it is turned off.
+Batteries whose sensor is not answering are never picked.
+
+A manual mark light set from the Rack screen takes over the top pixel of that bar until it is turned off. A purple mark looks the same as a used battery, so avoid it while the order lights are on.
 
 **Health signals**
 
@@ -378,7 +391,7 @@ The SD logger writes when the serial line goes quiet, so a power cut can lose th
 Known gaps.
 
 - If someone swaps a battery during a short outage, the new battery inherits the old count.
-- If a battery in the match order is pulled while the monitor has no power, it is not marked used. Mark it in the app.
+- If a battery in the match order is pulled while the monitor has no power, or the power goes out within a minute of pulling it, it is not marked used. Mark it in the app.
 - Outage length needs the DS3231. Without a working clock, counts always start fresh.
 
 ## 12. Commissioning
@@ -407,7 +420,8 @@ All values are in `config.h`.
 | `V_TAPER` | The bar turns orange too early, while the charger is still ramping up. Raise it. |
 | `I_CHARGING` | Bays turn green while the charger is still finishing |
 | `HOLD_DETECT_MS` | A freshly plugged-in battery flashes red before its charger starts. Raise it. |
-| `COL_...` | A color reads wrong through the diffuser |
+| `COL_...` | A color reads wrong through the diffuser. `COL_USED` is purple and `COL_NEXT` is light blue. |
+| `USED_GRACE_S` | One minute is too long or too short before a pulled battery counts as used |
 
 Brightness is set from the app, on the Monitor screen. The supply has headroom.
 
@@ -424,7 +438,8 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | All 15 blink magenta | Mux not answering. Check SDA, SCL, and mux power. |
 | Bar is solid red | Battery connected but charger is not charging. Check the charger for an error or standby. A deeply drained or failed battery also does this. |
 | Light blue pixel on the wrong battery | The match order is by bay. Check that the right battery is assigned to that bay in the app. |
-| Top two pixels of every bar are dark | The match order lights are on. That is normal. |
+| Top pixel of some bars is dark | Those batteries are in the match order and waiting their turn. That is normal. |
+| Battery not marked used after pulling it | It has to be out for a full minute. Or the order lights were off, or the monitor had no power when it was pulled. |
 | App cannot connect | Another program has the serial port open, or the wrong port was picked. Close the Arduino IDE serial monitor. |
 | App connects, then commands fail | Noise on the line or a wrong baud rate. Check the Monitor screen's serial log. |
 | Bar on the wrong bay responds | `SENSOR_BAY` is wrong for that lead |
@@ -464,7 +479,8 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | `desktop/` | Desktop app |
 | `desktop/src/lib/` | Serial protocol, link, app state, health signals, demo rack |
 | `desktop/src/views/` | The five screens |
-| `desktop/electron/` | Desktop window and serial port picker |
+| `desktop/electron/` | Desktop window, serial port picker, and the Windows shortcut script |
+| `desktop/assets/` | App icon |
 | `desktop/tests/` | App tests, run with `npm test` |
 | `tools/pit_monitor.py` | Command-line tool |
 | `sdcard/config.txt` | OpenLog settings, copy to the card |

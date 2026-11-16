@@ -125,6 +125,12 @@ static std::vector<std::string> dataLine(const std::vector<std::string> &lines, 
   return {};
 }
 
+// one field of the last data line for a bay, or "(none)" if there is no such line
+static std::string field(const std::vector<std::string> &lines, char tag, int bay, size_t k) {
+  std::vector<std::string> f = dataLine(lines, tag, bay);
+  return k < f.size() ? f[k] : "(none)";
+}
+
 static bool sawState(const std::vector<std::string> &lines, int bay, const std::string &state) {
   for (const std::string &l : lines) {
     std::vector<std::string> f = split(l);
@@ -146,6 +152,7 @@ static char colorName(uint32_t c) {
   if (g == 1 && r < 0.1 && b < 0.1) return 'G';
   if (b == 1 && g > 0.4 && g < 0.8 && r < 0.3) return 'B';
   if (r == 1 && b > 0.8 && g < 0.1) return 'M';
+  if (b == 1 && r > 0.3 && r < 0.7 && g < 0.1) return 'P';  // purple
   if (r == 1 && g < 0.5 && b > 0.05 && b < 0.5) return 'C';  // crimson
   return '?';
 }
@@ -459,36 +466,44 @@ static void testMatchOrder() {
 
   send("F 1");
   CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,2,2,3,1");
-  CHECK_EQ(bar(2), "GGGGGG.B");  // light blue: use this one next
-  CHECK_EQ(bar(3), "GGGGGG..");
-  CHECK_EQ(bar(1), "GGGGGG..");
-  CHECK_EQ(bar(5), "W.......");
+  CHECK_EQ(bar(2), "GGGGGGGB");  // light blue on top: use this one next
+  CHECK_EQ(bar(3), "GGGGGGG.");  // waiting its turn
+  CHECK_EQ(bar(1), "GGGGGGG.");
+  CHECK_EQ(bar(5), "W.......");  // not in the order, keeps the whole bar
 
   send("L");
   run(3);
   std::vector<std::string> lines = takeLines();
-  CHECK_EQ(dataLine(lines, 'L', 2)[15], "N");
-  CHECK_EQ(dataLine(lines, 'L', 3)[15], "Q");
-  CHECK_EQ(dataLine(lines, 'L', 5)[15], "-");
+  CHECK_EQ(field(lines, 'L', 2, 15), "N");
+  CHECK_EQ(field(lines, 'L', 3, 15), "Q");
+  CHECK_EQ(field(lines, 'L', 5, 15), "-");
 
-  // taking the battery uses it, and the light moves on
+  // pulling the battery moves the light on at once, and the log hears it
   sim.pull(2);
   run(3);
   lines = takeLines();
-  CHECK_EQ(lastLine(lines, "# order"), "# order,1,3,2u,3,1");
-  CHECK_EQ(bar(3), "GGGGGG.B");
+  CHECK_EQ(lastLine(lines, "# order"), "# order,1,3,2,3,1");
+  CHECK_EQ(bar(3), "GGGGGGGB");
   CHECK_EQ(bar(2), "W.......");
 
-  // it comes back drained: yellow mark over the charge meter
-  sim.plug(2, 12.1, 2.5);
+  // it only counts as used after a minute out of the rack
+  run(50);
+  CHECK_EQ(lastLine(takeLines(), "# order"), "");
   run(10);
-  CHECK_EQ(bar(2), "YYYYY..Y");
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,3,2u,3,1");
+
+  // it comes back drained: purple used light over a seven pixel meter
+  sim.plug(2, 12.1, 2.5);
+  send("L");
+  run(10);
+  std::string b2 = bar(2);
+  CHECK(b2[0] == 'Y' && b2[7] == 'P');
   lines = takeLines();
-  CHECK_EQ(dataLine(lines, 'L', 2)[15], "U");
+  CHECK_EQ(field(lines, 'L', 2, 15), "U");
 
   // taking a battery out of turn uses it too
   sim.pull(1);
-  run(3);
+  run(62);
   CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,3,2u,3,1u");
 
   // the app can put things back
@@ -498,10 +513,10 @@ static void testMatchOrder() {
   // with the order switched off, pulling a battery marks nothing
   send("F 0");
   sim.pull(3);
-  run(3);
+  run(62);
   send("G");
   CHECK_EQ(lastLine(takeLines(), "# order"), "# order,0,0,2u,3,1");
-  CHECK_EQ(bar(2).substr(6), "..");  // no mark pixel
+  CHECK(bar(2)[7] == '.');  // no mark pixel
   CHECK(bar(2)[0] == 'Y');
 
   // recycle: a used battery rejoins the back of the line when it is full again
@@ -513,11 +528,82 @@ static void testMatchOrder() {
   lines = takeLines();
   CHECK(sawState(lines, 2, "FULL"));
   CHECK_EQ(lastLine(lines, "# order"), "# order,3,3,3,1,2");
-  CHECK_EQ(bar(3), "GGGGGG.B");
-  CHECK_EQ(bar(2), "GGGGGG..");
+  CHECK_EQ(bar(3), "GGGGGGGB");
+  CHECK_EQ(bar(2), "GGGGGGG.");
 
   send("O");
   CHECK_EQ(lastLine(takeLines(), "# order"), "# order,3,0");
+  CHECK_EQ(bar(3), "GGGGGGGG");  // out of the order, back to the whole bar
+}
+
+static void testUsedGrace() {
+  freshRack();
+  sim.plug(1, 12.9, 0);
+  sim.plug(2, 12.9, 0);
+  run(15);
+  send("O 1,2");
+  send("F 1");
+  takeLines();
+
+  // a quick reseat does not use the battery
+  sim.pull(1);
+  run(30);
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,2,1,2");  // light moved to bay 2
+  sim.plug(1, 12.9, 0);
+  run(15);
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,1,1,2");  // and came back
+  run(120);
+  send("G");
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,1,1,2");
+  CHECK_EQ(bar(1), "GGGGGGGB");
+
+  // a sensor that drops out and comes back to an empty bay uses nothing
+  sim.bay[1].sensorOk = false;
+  run(2);
+  sim.bay[1].present = false;
+  sim.bay[1].sensorOk = true;
+  run(90);
+  send("G");
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,1,1,2");
+
+  // marking a pulled battery unused in the app sticks
+  sim.pull(1);
+  run(65);
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,0,1u,2");
+  send("O 1,2");
+  run(120);
+  send("G");
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,0,1,2");
+}
+
+static void testSkipToFull() {
+  freshRack();
+  sim.plug(1, 12.2, 3.0);  // charging
+  sim.plug(2, 12.9, 0);    // full
+  sim.plug(3, 12.1, 3.0);  // charging
+  run(15);
+  send("O 1,2,3");
+  send("F 1");
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,1,1,2,3");  // strict: first in line
+  CHECK(bar(1)[7] == 'B');
+
+  send("F 5");
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,5,2,1,2,3");  // skip: first full one
+  CHECK(bar(2)[7] == 'B' && bar(1)[7] == '.');
+
+  // with nothing full, it falls back to the first in line
+  sim.pull(2);
+  run(65);
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,5,1,1,2u,3");
+
+  // once bay 1 is full it is both first and full
+  run(80 * 60);
+  send("G");
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,5,1,1,2u,3");
+  CHECK_EQ(bar(1), "GGGGGGGB");
+
+  send("F 9");  // unknown bits are dropped
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,1,1,2u,3");
 }
 
 static void testSettingsSurviveReboot() {
@@ -531,7 +617,7 @@ static void testSettingsSurviveReboot() {
   send("C 9 8");
   send("B 200");
   sim.pull(2);
-  run(3);
+  run(62);
 
   powerCut(3600);
   std::vector<std::string> lines = takeLines();
@@ -544,7 +630,7 @@ static void testSettingsSurviveReboot() {
   run(15);
   send("G");
   CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,1,2u,1,3");
-  CHECK_EQ(bar(1), "GGGGGG.B");
+  CHECK_EQ(bar(1), "GGGGGGGB");
   // live output does not carry over a reboot
   run(5);
   takeLines();
@@ -857,6 +943,8 @@ int main(int argc, char **argv) {
     {"commands", testCommands},
     {"serial holds LED frames", testSerialHoldsFrames},
     {"match order", testMatchOrder},
+    {"used grace period", testUsedGrace},
+    {"skip to a full battery", testSkipToFull},
     {"settings survive reboot", testSettingsSurviveReboot},
     {"power loss keeps counts", testPowerLossKeepsCounts},
     {"full timer survives a blip", testFullTimerSurvivesBlip},

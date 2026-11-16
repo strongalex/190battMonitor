@@ -27,6 +27,8 @@ npm run app
 
 Press "Try the demo rack" to explore it with nothing plugged in.
 
+On Windows, `npm run shortcut` puts a Pit Batteries shortcut on the desktop and in the Start menu, so after that the app opens with a double-click.
+
 ## Tests
 
 ```
