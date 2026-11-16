@@ -181,7 +181,7 @@ static void testEmptyRack() {
   freshRack();
   std::vector<std::string> lines = takeLines();
   CHECK(lastLine(lines, "tag,time,boot").size() > 0);
-  CHECK(lastLine(lines, "# fw").find("# fw,2.1.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(lines, "# fw").find("# fw,2.2.0,boot,1,clock,2026-11-15T09:00:0") == 0);
   CHECK(lastLine(lines, "# fw").find(",sess,0") != std::string::npos);
   CHECK_EQ(lastLine(lines, "# bays"), "# bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0");
   CHECK_EQ(lastLine(lines, "# order"), "# order,0,0");
@@ -359,7 +359,7 @@ static void testCommands() {
   takeLines();
 
   send("?");
-  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.1.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.2.0,boot,1,clock,2026-11-15T09:00:0") == 0);
 
   send("T 2027-03-01 08:15:30");
   CHECK_EQ(lastLine(takeLines(), "# time"), "# time set,2027-03-01T08:15:30");
@@ -586,6 +586,61 @@ static void testResistance() {
   run(4);
   std::vector<std::string> x = split(lastLine(takeLines(), "X,"));
   CHECK(x.size() == 11 && atoi(x[10].c_str()) == ir4);
+}
+
+static void testCartBackups() {
+  freshRack();
+  send("A 1 11");
+  send("A 2 12");
+  send("A 3 13");
+  sim.plug(1, 12.9, 0);
+  sim.plug(2, 12.9, 0);
+  sim.plug(3, 12.2, 2.0);
+  run(15);
+  takeLines();
+
+  send("K 12 13");
+  CHECK_EQ(lastLine(takeLines(), "# backups"), "# backups,12,13");
+  CHECK_EQ(bar(2), "GGGGGGGW");      // steady white on top
+  CHECK(bar(3)[0] == 'Y' && bar(3)[7] == 'W');  // charging backups show it too
+  CHECK_EQ(bar(1), "GGGGGGGG");      // not a backup, whole bar
+  for (int k = 0; k < 20; k++) {     // steady, not blinking
+    run(0.05);
+    CHECK(bar(2)[7] == 'W');
+  }
+
+  // a backup is never picked as next, even if it is in the order
+  send("O 2,1");
+  send("F 1");
+  CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,1,2,1");
+
+  // a manual mark wins over the backup light
+  send("C 2 2");
+  CHECK_EQ(bar(2), "GGGGGGGR");
+  send("C 2 0");
+
+  // pulled to the cart, the bay shows nothing special
+  sim.pull(2);
+  run(4);
+  CHECK_EQ(bar(2), "W.......");
+
+  // the light follows the battery to another bay
+  send("A 5 12");
+  sim.plug(5, 12.9, 0);
+  run(15);
+  CHECK_EQ(bar(5), "GGGGGGGW");
+
+  // kept through a power cut, shown by G, cleared by K 0 0
+  powerCut(5);
+  std::vector<std::string> lines = takeLines();
+  CHECK_EQ(lastLine(lines, "# backups"), "# backups,12,13");
+  run(15);
+  CHECK_EQ(bar(5), "GGGGGGGW");
+  send("K 0 0");
+  CHECK_EQ(lastLine(takeLines(), "# backups"), "# backups,0,0");
+  CHECK_EQ(bar(5), "GGGGGGGG");
+  send("K 300 1");  // no such battery
+  CHECK_EQ(lastLine(takeLines(), "# backups"), "# backups,0,0");
 }
 
 static void testSerialHoldsFrames() {
@@ -1110,6 +1165,7 @@ int main(int argc, char **argv) {
     {"quiet hours", testQuietHours},
     {"quiet when idle", testQuietWhenIdle},
     {"resistance at charge start", testResistance},
+    {"cart backups", testCartBackups},
     {"settings survive reboot", testSettingsSurviveReboot},
     {"power loss keeps counts", testPowerLossKeepsCounts},
     {"full timer survives a blip", testFullTimerSurvivesBlip},

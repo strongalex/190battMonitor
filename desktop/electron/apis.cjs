@@ -15,6 +15,13 @@ const SERVICES = {
     header: (key) => ({ Authorization: `Bearer ${key}` }),
     routes: [new RegExp(`^/v1/events/${EVENT}/matches$`), /^\/v1\/teams\/\d{1,5}\/years\/\d{4}\/events$/],
   },
+  // Nexus (frc.nexus): live queuing, announcements and parts requests
+  nexus: {
+    host: 'https://frc.nexus',
+    keyFormat: /^[A-Za-z0-9_-]{12,200}$/,
+    header: (key) => ({ 'Nexus-Api-Key': key }),
+    routes: [new RegExp(`^/api/v1/event/${EVENT}$`)],
+  },
   // The Blue Alliance: schedule times, results and rankings
   tba: {
     host: 'https://www.thebluealliance.com',

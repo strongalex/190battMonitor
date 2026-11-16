@@ -66,6 +66,7 @@ export class SimRack implements Transport {
   brightness = 60;
   quietFrom = 0;
   quietTo = 0;
+  backups = [0, 0];
   alertBay = 0;
   private alertLeft = 0;          // real seconds
   clockSet = true;
@@ -205,7 +206,7 @@ export class SimRack implements Transport {
     if (s.need > 1) {
       s.i = 5;
       s.v = Math.max(s.rest + 0.4, 14.4 - (s.need - 1) * 0.5);
-      if (s.onFor < 1) s.v = s.rest + s.i * s.irOhm; // the first instant: only the resistance step
+      if (s.onFor <= 1) s.v = s.rest + s.i * s.irOhm; // the first instant: only the resistance step
     } else {
       s.i = 5 * s.need;
       s.v = 14.4;
@@ -293,7 +294,7 @@ export class SimRack implements Transport {
     for (let b = 0; b < NUM_BAYS; b++) {
       const r = this.rank[b];
       const st = this.bays[b].state;
-      if (!r || this.used[b] || st === 'EMPTY' || st === 'FAULT') continue;
+      if (!r || this.used[b] || st === 'EMPTY' || st === 'FAULT' || (this.batt[b] && this.backups.includes(this.batt[b]))) continue;
       if (r < best) { best = r; first = b + 1; }
       if (st === 'FULL' && r < bestFull) { bestFull = r; firstFull = b + 1; }
     }
@@ -305,7 +306,7 @@ export class SimRack implements Transport {
 
   // ---------- output ----------
   private printStatus() {
-    this.emit(`# fw,2.0.0-demo,boot,${this.boot},clock,${this.clockSet ? localIso(this.nowMs) : 'NOT SET'},sess,${this.sessSeq}`);
+    this.emit(`# fw,2.2.0-demo,boot,${this.boot},clock,${this.clockSet ? localIso(this.nowMs) : 'NOT SET'},sess,${this.sessSeq}`);
   }
 
   private quietNow(): boolean {
@@ -362,6 +363,7 @@ export class SimRack implements Transport {
       this.printOrder();
       this.emit('# marks,' + this.mark.join(','));
       this.printSet();
+      this.emit(`# backups,${this.backups[0]},${this.backups[1]}`);
     } else if (c === 'A') {
       const [bay, id] = nums;
       if (nums.length === 2 && bay >= 1 && bay <= NUM_BAYS && id <= 255) {
@@ -410,6 +412,10 @@ export class SimRack implements Transport {
       this.emit(`# alert,${this.alertBay}`);
     } else if (c === 'W') {
       this.emit('# win');
+    } else if (c === 'K') {
+      const [a, b] = nums;
+      if (nums.length >= 1 && a <= 250 && (b ?? 0) <= 250) this.backups = [a, b ?? 0];
+      this.emit(`# backups,${this.backups[0]},${this.backups[1]}`);
     } else if (c === 'H') {
       const from = nums[0] ?? 0;
       for (const s of this.sessions) if (parseInt(s.split(',')[1], 10) > from) this.emit(s);

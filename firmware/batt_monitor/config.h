@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "2.1.0"
+#define FW_VERSION "2.2.0"
 
 // ---------- layout ----------
 const uint8_t NUM_CHARGERS = 5;
@@ -68,6 +68,7 @@ const uint32_t COL_FULL  = 0x00FF00;
 const uint32_t COL_FAULT = 0xFF00FF;  // sensor not answering
 const uint32_t COL_NEXT  = 0x28A0FF;  // light blue, use this battery next
 const uint32_t COL_ALERT = 0xFFFFFF;  // match alert comet
+const uint32_t COL_BACKUP = 0xFFFFFF; // steady top pixel on a cart backup's bar
 const uint32_t COL_USED  = 0x8000FF;  // purple, already used. Not yellow, so it
                                       // never reads as the top of a charge meter
 

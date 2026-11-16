@@ -194,6 +194,8 @@ function OrderList({ state }: { state: PitState }) {
               <div><div className="t">Light blue: use this one next</div><div className="d">It moves on by itself as soon as the battery is pulled.</div></div>
               <LedBar small input={{ state: 'CHARGING', pct: 40, q: 'U', orderOn: true, mark: 0, identify: false }} />
               <div><div className="t">Purple: already used</div><div className="d">A battery counts as used once it has been out for a minute, so reseating one does not count. Stays on while it recharges.</div></div>
+              <LedBar small input={{ state: 'FULL', pct: 100, q: '-', orderOn: true, mark: 0, identify: false, backup: true }} />
+              <div><div className="t">Steady white: a cart backup</div><div className="d">Kept out of the order. Shows while it charges in the rack.</div></div>
               <LedBar small input={{ state: 'FULL', pct: 100, q: 'Q', orderOn: true, mark: 0, identify: false }} />
               <div><div className="t">Dark: waiting its turn</div><div className="d">Bars not in the order keep all eight lights for charging. The order keeps working with this computer unplugged.</div></div>
             </div>

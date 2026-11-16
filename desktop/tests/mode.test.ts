@@ -34,6 +34,15 @@ describe('Match Order modes', () => {
     planStore.update({ cycleMin: 9 }); // a plan change that would normally resend
     await wait(300);
     expect(bays()).toBe('2');
+    // the cart backups picked in the app go to the rack
+    const ids = pit.state.ids.filter((x) => x > 0).slice(0, 2);
+    planStore.update({ backups: ids });
+    await wait(500);
+    expect(pit.state.backups).toEqual(ids);
+    planStore.update({ backups: [] });
+    await wait(500);
+    expect(pit.state.backups).toEqual([0, 0]);
+
     planStore.closeSample();
     await pit.disconnect();
   }, 20000);

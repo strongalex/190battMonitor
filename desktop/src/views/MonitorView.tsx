@@ -88,6 +88,7 @@ const KEY: { title: string; detail: string; input: Parameters<typeof LedBar>[0][
   { title: 'Solid green', detail: 'Full and ready.', input: { state: 'FULL', pct: 100, q: '-', orderOn: false, mark: 0, identify: false } },
   { title: 'One dim light', detail: 'Empty bay.', input: { state: 'EMPTY', pct: 0, q: '-', orderOn: false, mark: 0, identify: false } },
   { title: 'One blinking magenta light', detail: 'The sensor for this bay is not answering.', input: { state: 'FAULT', pct: 0, q: '-', orderOn: false, mark: 0, identify: false } },
+  { title: 'Steady white top light', detail: 'A cart backup, charging in the rack. Never picked as next.', input: { state: 'FULL', pct: 100, q: '-', orderOn: false, mark: 0, identify: false, backup: true } },
   { title: 'White light climbing the bar', detail: 'Match alert: take this battery to the robot.', input: { state: 'FULL', pct: 100, q: '-', orderOn: false, mark: 0, identify: false, alert: true } },
 ];
 

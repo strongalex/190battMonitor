@@ -1,7 +1,8 @@
 // One view of an event, from whatever is available: Match13 for forecasts,
-// The Blue Alliance for times, results and rankings. The plan, the TV mode,
-// the match alert and the win celebration all read this.
+// The Blue Alliance for times, results and rankings, Nexus for live queuing.
+// The plan, TV mode, the match alert and the win celebration all read this.
 import type { M13EventMatches } from './match13';
+import { activeBreak, eventNotStarted, fieldState, keyForLabel, NexusEvent, NexusNote, queueTimeOf } from './nexus';
 import { matchLabel, MatchId, parseMatchKey, PLAYOFF_BREAK_MIN } from './plan';
 import type { TbaEvent, TbaRank } from './tba';
 
@@ -20,11 +21,16 @@ export interface EventMatch {
   redWin: number | null;               // Match13's chance that red wins
   predRed: number | null;
   predBlue: number | null;
+  xp: Record<number, number>;          // Match13's xP rating for each team going in
   time: number | null;                 // ms
   timeIsEstimate: boolean;
   actualTime: number | null;
   playoff: boolean;
   assumed: boolean;                    // offline, and its time is long past, so taken as played
+  status: string | null;               // Nexus: Queuing soon, Now queuing, On deck, On field, Completed
+  queueTime: number | null;            // Nexus: when it queues, null when unknown or "expected soon"
+  queued: boolean;                     // Nexus: the queue call has been made
+  queueSoon: boolean;                  // Nexus: due to queue, no firm time ("expected soon")
 }
 
 export interface EventInfo {
@@ -38,6 +44,14 @@ export interface EventInfo {
   hasTimes: boolean;                   // real times from The Blue Alliance
   hasForecast: boolean;                // forecasts from Match13
   stale: boolean;                      // the data is old, most likely no internet
+  onDeck: EventMatch | null;
+  nowQueuing: EventMatch | null;       // Nexus
+  hasQueue: boolean;                   // live queuing from Nexus
+  paused: boolean;                     // Nexus: nothing is queuing
+  breakName: string | null;            // Nexus: the break play stopped for
+  notStarted: boolean;                 // Nexus: nothing has been on the field yet
+  announcements: NexusNote[];
+  partsRequests: NexusNote[];
 }
 
 /** Older than this, the data is treated as stale. */
@@ -54,9 +68,10 @@ export function buildEventInfo(
   cycleMin: number,
   now = Date.now(),
   dataAge = 0,                         // ms since the data was last fetched
+  nexus: NexusEvent | null = null,
 ): EventInfo | null {
   const stale = dataAge > STALE_MS;
-  if (!m13 && !tba) return null;
+  if (!m13 && !tba && !nexus) return null;
   const byKey = new Map<string, Partial<EventMatch> & { key: string }>();
   for (const m of m13?.matches ?? []) {
     if (m.unplayed) continue;
@@ -69,6 +84,7 @@ export function buildEventInfo(
       redWin: m.pred.winProb,
       predRed: m.pred.redScore,
       predBlue: m.pred.blueScore,
+      xp: Object.fromEntries(Object.entries(m.teams).filter(([, t]) => t.xpPre !== null).map(([n, t]) => [parseInt(n, 10), t.xpPre as number])),
     });
   }
   for (const t of tba?.matches ?? []) {
@@ -84,6 +100,24 @@ export function buildEventInfo(
       winner: t.winner,
       time: t.time,
       actualTime: t.actualTime,
+    });
+  }
+
+  // Nexus: who plays, and where each match is in the queue
+  const eventKey = tba?.eventKey ?? m13?.eventKey ?? nexus!.eventKey;
+  const nx = new Map<string, NonNullable<NexusEvent['matches'][number]>>();
+  for (const n of nexus?.matches ?? []) {
+    const key = keyForLabel(n.label, eventKey);
+    if (!key) continue; // practice matches have no key
+    nx.set(key, n);
+    const had = byKey.get(key);
+    byKey.set(key, {
+      ...had,
+      key,
+      red: had?.red?.length ? had.red : n.redTeams,
+      blue: had?.blue?.length ? had.blue : n.blueTeams,
+      played: !!had?.played || n.status === 'Completed',
+      time: had?.time ?? n.times.estimatedStartTime ?? null,
     });
   }
 
@@ -121,26 +155,49 @@ export function buildEventInfo(
       redWin: m.redWin ?? null,
       predRed: m.predRed ?? null,
       predBlue: m.predBlue ?? null,
+      xp: m.xp ?? {},
       time,
       timeIsEstimate,
       actualTime: m.actualTime ?? null,
       playoff,
       assumed,
+      status: nx.get(m.key)?.status ?? null,
+      queueTime: nexus ? queueTimeOf(nexus, nx.get(m.key)) : null,
+      queued: !!nx.get(m.key)?.times.actualQueueTime,
+      queueSoon: !!nexus && !!nx.get(m.key) && !queueTimeOf(nexus, nx.get(m.key)) && !!nx.get(m.key)?.times.estimatedQueueTime,
     };
   });
 
+  // With live queuing, everything before the match on the field has been played
+  const field = nexus ? fieldState(nexus) : null;
+  const onFieldKey = field?.onField ? keyForLabel(field.onField.label, eventKey) : null;
+  const onDeckKey = field?.onDeck ? keyForLabel(field.onDeck.label, eventKey) : null;
+  const fieldIdx = matches.findIndex((m) => m.key === onFieldKey);
+  if (fieldIdx > 0) for (const m of matches.slice(0, fieldIdx)) m.played = true;
+  const nowQueuingKey = nexus?.nowQueuing ? keyForLabel(nexus.nowQueuing, eventKey) : null;
+
   const ours = matches.filter((m) => m.ours);
+  const live = !!nexus && !stale;
   return {
-    eventKey: tba?.eventKey ?? m13!.eventKey,
-    name: tba?.name ?? m13?.eventKey ?? '',
+    eventKey,
+    name: tba?.name ?? eventKey,
     matches,
     ours,
-    next: ours.find((m) => !m.played) ?? null,
-    onField: matches.find((m) => !m.played) ?? null,
+    // a match of ours already on the field is under way, so the next is the one after
+    next: ours.find((m) => !m.played && !(live && m.key === onFieldKey)) ?? null,
+    onField: live ? matches.find((m) => m.key === onFieldKey) ?? null : matches.find((m) => !m.played) ?? null,
+    onDeck: live ? matches.find((m) => m.key === onDeckKey) ?? null : null,
+    nowQueuing: live ? matches.find((m) => m.key === nowQueuingKey) ?? null : null,
     rankings: tba?.rankings ?? [],
-    hasTimes: !!tba && tba.matches.some((m) => m.time !== null),
+    hasTimes: (!!tba && tba.matches.some((m) => m.time !== null)) || live,
     hasForecast: !!m13,
     stale,
+    hasQueue: live,
+    paused: live && !nexus!.nowQueuing,
+    breakName: live ? activeBreak(nexus!) : null,
+    notStarted: live && eventNotStarted(nexus!),
+    announcements: nexus?.announcements ?? [],
+    partsRequests: nexus?.partsRequests ?? [],
   };
 }
 
