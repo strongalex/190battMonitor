@@ -1,10 +1,10 @@
 // Desktop shell. The page talks to the monitor through Web Serial; this
 // file opens the window, lets the page pick a serial port, and makes the
-// Match13 calls for the battery plan (see match13.cjs).
+// Match13 and The Blue Alliance calls (see apis.cjs).
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const match13 = require('./match13.cjs');
+const apis = require('./apis.cjs');
 
 const dev = process.argv.includes('--dev');
 const page = path.join(__dirname, '..', 'dist', 'index.html');
@@ -77,7 +77,7 @@ ipcMain.on('serial:choose', (_e, portId) => {
   pickPort = null;
 });
 
-match13.register(dev ? 'http://localhost:5190' : null);
+apis.register(dev ? 'http://localhost:5190' : null);
 
 app.whenReady().then(() => {
   if (!dev && !fs.existsSync(page)) {

@@ -28,10 +28,10 @@ export function Icon({ name, size = 16 }: { name: string; size?: number }) {
 }
 
 // ---------- lightbar ----------
-export function LedBar({ input, small }: { input: BarInput; small?: boolean }) {
+export function LedBar({ input, small, big }: { input: BarInput; small?: boolean; big?: boolean }) {
   const px = barPixels(input);
   return (
-    <div className={`ledbar${small ? ' small' : ''}`} aria-hidden="true">
+    <div className={`ledbar${small ? ' small' : ''}${big ? ' big' : ''}${input.alert ? ' alert' : ''}`} aria-hidden="true">
       {px.map((p, k) => (
         <span key={k} className={`led${p.color ? ' lit' : ''}${p.anim ? ' ' + p.anim : ''}`} style={p.color ? ({ '--c': p.color } as CSSProperties) : undefined} />
       ))}
@@ -51,6 +51,8 @@ export function barInput(state: PitState, bay: number): BarInput {
     orderOn: (state.order.flags & 1) === 1,
     mark: state.marks[bay - 1],
     identify: state.identifyBay === bay,
+    escalated: view?.state === 'IDLE' && Date.now() - view.since >= 5 * 60 * 1000,
+    alert: state.alertBay === bay,
   };
 }
 

@@ -10,7 +10,15 @@ import { seedDemo } from './demo';
 import { load, save } from './storage';
 
 export interface BayView extends Reading {
-  at: number; // when this computer heard it
+  at: number;    // when this computer heard it
+  since: number; // when this computer first saw the bay in its current state
+}
+
+/** A battery leaving the rack, as the app saw it. */
+export interface Pull {
+  batt: number;
+  bay: number;
+  at: string; // rack clock time, "2026-11-15T09:31:23"
 }
 
 export interface TracePoint {
@@ -46,7 +54,12 @@ export interface PitState {
   marks: number[];
   brightness: number;
   identifyBay: number;
+  alertBay: number;     // match alert running on the rack, 0 = none
+  quietFrom: number;    // quiet hours, from == to means off
+  quietTo: number;
+  quietNow: boolean;    // the rack is dimmed right now
   catalog: Battery[];
+  pulls: Pull[];        // recent pulls, newest last, for the match log
   sessions: StoredSession[];
   log: LogLine[];
   portChoices: PortChoice[] | null; // the desktop app's own port picker
@@ -56,6 +69,8 @@ export interface PitState {
 interface Shell {
   platform: string;
   match13?: import('./match13').M13Bridge;
+  tba?: import('./match13').M13Bridge;
+  savePdf?: (name: string) => Promise<string | null>;
   onPortList(cb: (ports: PortChoice[]) => void): void;
   choosePort(portId: string): void;
 }
@@ -68,6 +83,15 @@ declare global {
 
 const zeros = () => new Array<number>(NUM_BAYS).fill(0);
 
+function pad2(n: number): string {
+  return n < 10 ? '0' + n : String(n);
+}
+
+/** This computer's clock in the rack's format, for when the rack's is not set. */
+export function localNow(d = new Date()): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
 function emptyDevice() {
   return {
     status: null,
@@ -77,6 +101,10 @@ function emptyDevice() {
     marks: zeros(),
     brightness: 60,
     identifyBay: 0,
+    alertBay: 0,
+    quietFrom: 0,
+    quietTo: 0,
+    quietNow: false,
   };
 }
 
@@ -100,6 +128,7 @@ export class Pit {
       ...emptyDevice(),
       catalog: [],
       sessions: [],
+      pulls: [],
       log: [],
       portChoices: null,
       traceVersion: 0,
@@ -133,6 +162,7 @@ export class Pit {
     this.set({
       catalog: load<Battery[]>(`${this.ns}.catalog`, []),
       sessions: load<StoredSession[]>(`${this.ns}.sessions`, []),
+      pulls: load<Pull[]>(`${this.ns}.pulls`, []),
     });
   }
 
@@ -286,7 +316,10 @@ export class Pit {
         this.set({ marks: m.marks });
         break;
       case 'set':
-        this.set({ brightness: m.brightness });
+        this.set({ brightness: m.brightness, quietFrom: m.quietFrom, quietTo: m.quietTo, quietNow: m.quietNow });
+        break;
+      case 'alert':
+        this.set({ alertBay: m.bay });
         break;
       case 'session':
         this.addSessions([m.s], 'monitor');
@@ -302,7 +335,15 @@ export class Pit {
   private onReading(r: Reading) {
     const bays = [...this.state.bays];
     const before = bays[r.bay - 1];
-    bays[r.bay - 1] = { ...r, at: Date.now() };
+    const same = before && before.state === r.state;
+    bays[r.bay - 1] = { ...r, at: Date.now(), since: same ? before.since : Date.now() };
+
+    // remember pulls, so a match can be tied to the battery that ran it
+    if (r.tag === 'E' && r.state === 'EMPTY' && r.batt && before && before.state !== 'EMPTY') {
+      const pulls = [...this.state.pulls, { batt: r.batt, bay: r.bay, at: r.time || localNow() }].slice(-60);
+      save(`${this.ns}.pulls`, pulls);
+      this.state = { ...this.state, pulls };
+    }
     const patch: Partial<PitState> = { bays };
     if (this.state.ids[r.bay - 1] !== r.batt) {
       const ids = [...this.state.ids];
@@ -466,6 +507,23 @@ export class Pit {
   setClock() {
     return this.run('Setting the clock', () =>
       this.need().request(cmd.setTime(new Date()), (m) => m.kind === 'timeSet' || m.kind === 'timeError'));
+  }
+
+  setQuiet(from: number, to: number) {
+    return this.run('Quiet hours', () =>
+      this.need().request(cmd.quiet(from, to), (m) => m.kind === 'set' && m.quietFrom === from && m.quietTo === to));
+  }
+
+  /** Point the rack at the battery for our next match. Bay 0 stops it. */
+  alert(bay: number, seconds: number) {
+    return this.run('The match alert', () => this.need().request(cmd.alert(bay, seconds), (m) => m.kind === 'alert' && m.bay === bay));
+  }
+
+  celebrate() {
+    return this.run('The celebration', async () => {
+      // the monitor answers, then is busy for two and a half seconds
+      await this.need().request(cmd.win(), (m) => m.kind === 'win', { tries: 2, replyMs: 600 });
+    });
   }
 
   playAnimation() {

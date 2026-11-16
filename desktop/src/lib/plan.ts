@@ -111,6 +111,9 @@ export interface PlanSettings {
   excluded: number[];     // battery ids kept out of the plan
   locks: Record<string, number>; // match key → battery id chosen by hand
   follow: boolean;        // keep the rack's match order in step with the plan
+  alerts: boolean;        // point the rack at the battery for our next match
+  alertLeadMin: number;   // how long before the match
+  wins: boolean;          // celebrate on the rack when we win
 }
 
 export const DEFAULT_SETTINGS: PlanSettings = {
@@ -123,6 +126,9 @@ export const DEFAULT_SETTINGS: PlanSettings = {
   excluded: [],
   locks: {},
   follow: false,
+  alerts: true,
+  alertLeadMin: 15,
+  wins: true,
 };
 
 /** Quals end with alliance selection and usually a meal before playoffs. */
@@ -322,10 +328,11 @@ export function buildPlan(
   catalog: Battery[],
   sessions: StoredSession[],
   live: LiveRack | null,
+  realMinutes?: Map<string, number>, // from The Blue Alliance's schedule, where there is one
 ): Plan {
   const view = readEvent(data, settings.team);
   const upcoming = view.ours.filter((m) => !m.played);
-  const minutes = new Map(view.ours.map((m) => [m.key, minutesAway(view, m, settings.cycleMin)]));
+  const minutes = new Map(view.ours.map((m) => [m.key, realMinutes?.get(m.key) ?? minutesAway(view, m, settings.cycleMin)]));
   const strengths = catalog
     .filter((b) => !b.retired)
     .map((b) => batteryStrength(b, sessions))

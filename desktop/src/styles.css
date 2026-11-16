@@ -210,6 +210,13 @@ input, textarea { user-select: text; }
 .led { width: 10px; height: 7px; border-radius: 2px; background: var(--led-off); }
 .ledbar.small .led { width: 7px; height: 4px; border-radius: 1.5px; }
 .ledbar.small { gap: 1.5px; padding: 2px; border-radius: 4px; }
+.ledbar { position: relative; overflow: hidden; }
+.ledbar.alert::after { content: ''; position: absolute; left: 0; right: 0; height: 45%; bottom: -45%;
+  background: linear-gradient(to top, transparent, rgba(255, 255, 255, 0.95) 70%, #fff);
+  animation: comet 1.3s linear infinite; mix-blend-mode: screen; }
+@keyframes comet { to { transform: translateY(-325%); } }
+.ledbar.big .led { width: 26px; height: 15px; border-radius: 3px; }
+.ledbar.big { gap: 4px; padding: 5px; border-radius: 8px; }
 .led.lit { background: var(--c); box-shadow: 0 0 6px color-mix(in srgb, var(--c) 70%, transparent); }
 .led.pulse { animation: pulse 1s ease-in-out infinite; }
 .led.slow { animation: pulse 2.4s ease-in-out infinite; }
