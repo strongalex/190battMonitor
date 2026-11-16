@@ -87,7 +87,7 @@ export function seedDemo(sim: SimRack, makeLibrary: boolean): { catalog: Battery
         chargeMin: Math.round(ah * 17 + rand() * 12),
         v0: Math.round(v0 * 100) / 100,
         restV: rand() < 0.75 ? Math.round((13.18 - rand() * 0.05 - fading) * 100) / 100 : 0,
-        ir: Math.round(16 + ((b.id * 7) % 9) * 1.5 + rand() * 2 + fading * 400),
+        ir: Math.round(16 + ((b.id * 7) % 9) * 1.5 + rand() * 2 + fading * 60),
       };
       sessions.push({ ...record, key: sessionKey(record), source: 'monitor' });
     }

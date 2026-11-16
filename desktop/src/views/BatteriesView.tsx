@@ -115,7 +115,7 @@ function Detail({ state, battery }: { state: PitState; battery: Battery }) {
   );
 }
 
-export function BatteriesView({ state }: { state: PitState }) {
+export function BatteriesView({ state, onReport }: { state: PitState; onReport: () => void }) {
   const [selected, setSelected] = useState<number>(0);
   const [showRetired, setShowRetired] = useState(false);
   const list = state.catalog.filter((b) => showRetired || !b.retired || b.id === selected);
@@ -140,6 +140,7 @@ export function BatteriesView({ state }: { state: PitState }) {
           {state.catalog.some((b) => b.retired) && (
             <button type="button" className="btn" onClick={() => setShowRetired(!showRetired)}>{showRetired ? 'Hide retired' : 'Show retired'}</button>
           )}
+          <button type="button" className="btn" disabled={!state.catalog.length} onClick={onReport}><Icon name="print" size={14} />Season report</button>
           <button type="button" className="btn primary" onClick={() => { const b = pit.addBattery(); if (b) setSelected(b.id); }}><Icon name="plus" size={14} />New battery</button>
         </div>
       </div>

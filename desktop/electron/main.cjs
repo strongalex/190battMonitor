@@ -43,12 +43,10 @@ function createWindow() {
 
   const ses = win.webContents.session;
   // Only serial ports, and only for this app's own page.
-  ses.setPermissionCheckHandler((_wc, permission) => permission === 'serial' || permission === 'media');
+  ses.setPermissionCheckHandler((_wc, permission) => permission === 'serial');
   ses.setDevicePermissionHandler((details) => details.deviceType === 'serial');
-  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
-    const videoOnly = permission === 'media' && (details.mediaTypes ?? []).every((t) => t === 'video');
-    callback(wc === win?.webContents && (videoOnly || permission === 'fullscreen'));
-  });
+  // the livestream may go full screen; nothing else is granted
+  ses.setPermissionRequestHandler((wc, permission, callback) => callback(wc === win?.webContents && permission === 'fullscreen'));
 
   ses.on('select-serial-port', (event, portList, _wc, callback) => {
     event.preventDefault();

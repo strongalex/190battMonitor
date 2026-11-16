@@ -18,7 +18,6 @@ const PATHS: Record<string, ReactNode> = {
   plan: <><path d="M3.5 14V2.6" /><path d="M3.5 3h8.6l-1.9 2.8 1.9 2.8H3.5" /></>,
   tv: <><rect x="1.8" y="3" width="12.4" height="8.4" rx="1.3" /><path d="M5.5 13.6h5" /></>,
   print: <><path d="M4.5 6V2.5h7V6" /><rect x="2" y="6" width="12" height="5.5" rx="1" /><path d="M4.5 9.5h7V14h-7z" /></>,
-  scan: <><path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3" /><path d="M4.5 8h7" /></>,
   usb: <><path d="M8 2.5v9.5" /><path d="M6.4 4.2L8 2.5l1.6 1.7M5 6.5v2l3 1.6M11 5.6v2.2L8 9.2" /><circle cx="8" cy="13" r="1.2" /></>,
 };
 
