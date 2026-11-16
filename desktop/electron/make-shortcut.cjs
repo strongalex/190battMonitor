@@ -46,7 +46,7 @@ try {
   console.log('\nMade these shortcuts:');
   out.trim().split(/\r?\n/).forEach((line) => console.log('  ' + line));
   console.log('\nDouble-click "Pit Batteries" on the desktop to open the app.');
-  console.log('After pulling new code, run "npm run build" once so the shortcut opens the new version.\n');
+  console.log('After pulling new code, run "npm install" and then "npm run build" once so the shortcut opens the new version.\n');
 } catch (err) {
   console.error('Could not make the shortcut.\n' + (err.stderr || err.message));
   process.exit(1);

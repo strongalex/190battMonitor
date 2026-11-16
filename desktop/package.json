@@ -13,6 +13,7 @@
     "dev": "vite",
     "predev": "node electron/check-node.cjs",
     "build": "vite build",
+    "prebuild": "node electron/check-node.cjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "app": "npm run build && electron .",

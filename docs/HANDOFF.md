@@ -311,7 +311,7 @@ Once, from the `desktop` folder:
 npm run shortcut
 ```
 
-This puts "Pit Batteries" on the desktop and in the Start menu. It opens the app with no terminal. Opening it again while it is running brings the window forward instead of starting a second copy. After pulling new code, run `npm run build` once so the shortcut opens the new version.
+This puts "Pit Batteries" on the desktop and in the Start menu. It opens the app with no terminal. Opening it again while it is running brings the window forward instead of starting a second copy. After pulling new code, run `npm install` and then `npm run build` once, so new packages are installed and the shortcut opens the new version. If you forget `npm install`, the build stops and says so.
 
 `npm run dist` builds a standalone installer into `desktop/release` instead, which also makes a desktop shortcut and does not need Node.js on the PC it is installed on. Build it on Windows. `npm run dev` serves the page at http://localhost:5190 for Chrome or Edge.
 
