@@ -1,4 +1,6 @@
-# 190battMonitor
+<p align="center"><img src="branding/gompei-power-logo.svg" width="160" alt="Gompei Power logo"></p>
+
+# Gompei Power
 
 Charge status lightbars, match-day battery lights, and logging for Team 190's pit battery rack: five NOCO GEN5X3 chargers, 15 bays, one lightbar per bay, run by an Arduino Nano. A desktop app for the pit PC plugs in over USB to manage batteries, plan them against the match schedule, and run a pit TV display.
 
@@ -28,7 +30,7 @@ Start with [docs/HANDOFF.md](docs/HANDOFF.md). It covers how the system works, w
 - **Live event data** from Match13 (forecasts, xP ratings), The Blue Alliance (times, results, rankings, streams) and Nexus (the live queue, announcements, parts requests). Any one works; all three is best.
 - **TV Mode.** A pit display modeled on [PitFUSION](https://github.com/mpking828/PitFUSION): queue countdown, next match with alliances, the battery to grab, bumper color, schedule, rankings, alerts, and the livestream or the rack front and center. 190 colors by default, resizable columns, and switches for win chance, forecasts and xP.
 - **Battery cards.** Every battery as a trading card: overall rating, tier, role, and eight stats from its logs, from Power to Clutch. A **season recap** with totals and awards, and **milestone** pop-ups for charge counts, firsts and new tiers. Nothing needs a battery to have run a match.
-- **Load tests.** Type in load tester results; they count toward strength, the planner and the cards, and flag weak batteries.
+- **Load tests.** Type in CBA results (tested capacity, start and end voltage); they count toward strength, the planner and the cards, and flag weak batteries.
 - **Wrong battery check.** Each battery has a usual resistance. When a bay reads far from it, the app asks whether that is really the right battery, and suggests which one it might be.
 - **Charge used per match**, tied to the battery that ran each match.
 - **Season report** as a PDF, with a Keep / Watch / Load test verdict for every battery.
@@ -44,6 +46,7 @@ Start with [docs/HANDOFF.md](docs/HANDOFF.md). It covers how the system works, w
 | `firmware/test/` | Firmware tests that run on a PC against a simulated rack |
 | `desktop/` | The desktop app (Electron and React) |
 | `tools/pit_monitor.py` | Command-line fallback for live view, clock setting, and log summaries |
+| `branding/` | The Gompei Power logo: DXF (AutoCAD 2010, and R12 for older software and laser cutters), SVG, and a 1024 px PNG |
 | `sdcard/config.txt` | OpenLog settings. Copy to the microSD card. |
 
 ## Quick start
@@ -60,7 +63,7 @@ npm run app
 
 Press "Try the demo rack" to explore it with nothing plugged in, then "Try a sample event" on the Monitor screen.
 
-On Windows, `npm run shortcut` puts a Pit Batteries shortcut on the desktop and in the Start menu. After pulling new code, run `npm install` and then `npm run build`.
+On Windows, `npm run shortcut` puts a Gompei Power shortcut on the desktop and in the Start menu. After pulling new code, run `npm install` and then `npm run build`.
 
 API keys for Match13, The Blue Alliance and Nexus are entered in the app. They are stored encrypted on the PC and only sent to their own service.
 

@@ -1,6 +1,7 @@
 // TV mode: a full-screen pit display. The layout and look follow PitFUSION
 // (github.com/mpking828/PitFUSION), rebuilt here with the rack and battery
 // information in the places that matter.
+import { Logo } from '../components/Logo';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { barInput, LedBar } from '../components/ui';
 import { BayDetails, HoverCard } from '../components/BayDetails';
@@ -337,7 +338,7 @@ export function TvView({ state }: { state: PitState }) {
     <div className={`tv theme-${theme} layout-${layout}${big ? ' tv-big' : ''}${full ? ' tv-full' : ''}`}>
       <header className="tv-hdr">
         <div className="tv-hdr-l">
-          <div className="tv-logo"><span className="tv-badge">190</span>PIT<span className="acc">BATTERIES</span></div>
+          <div className="tv-logo"><Logo className="tv-logo-mark" />GOMPEI<span className="acc">POWER</span></div>
           <div className="tv-ev">{info?.name || 'No event loaded'}</div>
         </div>
         <div className="tv-hdr-c">
@@ -515,7 +516,7 @@ export function TvView({ state }: { state: PitState }) {
       </main>
 
       <footer className="tv-ftr">
-        <span className="tv-ver">PIT BATTERIES</span>
+        <span className="tv-ver">GOMPEI POWER</span>
         <span className="tv-note">
           {plan.offline && (plan.data || plan.tba || plan.nexus) ? 'No internet: showing saved data · ' : ''}
           {info

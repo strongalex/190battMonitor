@@ -8,7 +8,7 @@ var path = require('path');
 var need = [22, 12];
 var have = process.versions.node.split('.').map(Number);
 if (have[0] < need[0] || (have[0] === need[0] && have[1] < need[1])) {
-  console.error('\nPit Batteries needs Node.js ' + need.join('.') + ' or newer. This computer has ' + process.versions.node + '.');
+  console.error('\nGompei Power needs Node.js ' + need.join('.') + ' or newer. This computer has ' + process.versions.node + '.');
   console.error('Install the current LTS from https://nodejs.org, open a new terminal, then run:');
   console.error('  npm install');
   console.error('  npm run app\n');

@@ -1,6 +1,6 @@
 {
-  "name": "pit-batteries",
-  "productName": "Pit Batteries",
+  "name": "gompei-power",
+  "productName": "Gompei Power",
   "version": "2.0.0",
   "description": "Desktop app for the FRC 190 pit battery charge monitor",
   "private": true,
@@ -51,7 +51,7 @@
       "perMachine": false,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
-      "shortcutName": "Pit Batteries"
+      "shortcutName": "Gompei Power"
     }
   },
   "dependencies": {

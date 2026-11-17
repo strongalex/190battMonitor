@@ -13,13 +13,17 @@ export interface Battery {
   tests?: LoadTest[];
 }
 
-/** A load tester result typed in by hand. Any of the three readings can be left out. */
+/**
+ * A capacity test result, typed in by hand, as a West Mountain Radio CBA
+ * reports it: the capacity it measured, and the voltage at the start and
+ * the end of the discharge. Any reading can be left out.
+ */
 export interface LoadTest {
   date: string;          // YYYY-MM-DD
-  ah: number | null;     // capacity, from a capacity tester such as a CBA
-  ir: number | null;     // milliohms, from a resistance tester such as a Battery Beak
-  health: number | null; // percent, as some testers report it
-  note: string;
+  ah: number | null;     // tested capacity
+  startV: number | null; // voltage as the load came on
+  endV: number | null;   // voltage when the test stopped, normally the cutoff it was set to
+  note: string;          // load and cutoff, anything odd
 }
 
 /** The most recent load test, if any. */
@@ -33,15 +37,19 @@ export function testAgeDays(t: LoadTest, now = Date.now()): number {
   return Math.max(0, (now - new Date(`${t.date}T12:00:00`).getTime()) / 86400000);
 }
 
-/** How a load test rates: each reading that is there, 0 poor to 1 strong, averaged. Null with no readings. */
+/**
+ * How a load test rates, 0 poor to 1 strong. Capacity is the real measure
+ * and counts three quarters; a start voltage that sags as the load comes on
+ * counts the rest. End voltage is where the test was set to stop, so it says
+ * nothing about the battery and is kept only for the record. Null with
+ * neither reading.
+ */
 export function testScore(t: LoadTest): number | null {
   const c = (x: number) => Math.min(1, Math.max(0, x));
-  const parts = [
-    t.ah !== null ? c((t.ah - 12) / (17 - 12)) : null,
-    t.ir !== null ? c((25 - t.ir) / (25 - 11)) : null,
-    t.health !== null ? c((t.health - 60) / 40) : null,
-  ].filter((x): x is number => x !== null);
-  return parts.length ? parts.reduce((a, b) => a + b, 0) / parts.length : null;
+  const cap = t.ah !== null ? c((t.ah - 12) / (17 - 12)) : null;
+  const start = t.startV !== null ? c((t.startV - 12.2) / (12.8 - 12.2)) : null;
+  if (cap !== null && start !== null) return 0.75 * cap + 0.25 * start;
+  return cap ?? start;
 }
 
 export interface StoredSession extends SessionRecord {
@@ -140,9 +148,8 @@ export function batteryStats(battery: Battery, all: StoredSession[], thisYear = 
   const testFresh = test !== null && testAgeDays(test) <= 365;
   if (test && testFresh) {
     const checks = [
-      { v: test.ah, bad: (x: number) => x < 14.5, worse: (x: number) => x < 13, text: (x: number) => `${x} Ah capacity` },
-      { v: test.ir, bad: (x: number) => x > 18, worse: (x: number) => x > 22, text: (x: number) => `${x} mΩ resistance` },
-      { v: test.health, bad: (x: number) => x < 85, worse: (x: number) => x < 70, text: (x: number) => `${x}% health` },
+      { v: test.ah, bad: (x: number) => x < 14.5, worse: (x: number) => x < 13, text: (x: number) => `${x} Ah capacity${test.endV ? ` to ${test.endV} V` : ''}` },
+      { v: test.startV, bad: (x: number) => x < 12.4, worse: (x: number) => x < 12.2, text: (x: number) => `started at ${x} V under load` },
     ].filter((c): c is typeof c & { v: number } => c.v !== null && c.bad(c.v));
     if (checks.length) {
       signals.push({
@@ -152,9 +159,10 @@ export function batteryStats(battery: Battery, all: StoredSession[], thisYear = 
       });
     }
   }
-  const testedWell = testFresh && test !== null && (testScore(test) ?? 0) >= 0.6 && testAgeDays(test) <= 180;
+  // the age warning asks for a load test; a recent one answers it, good or bad
+  const testedLately = test !== null && testScore(test) !== null && testAgeDays(test) <= 180;
 
-  if (battery.year && thisYear - battery.year >= 3 && !testedWell) {
+  if (battery.year && thisYear - battery.year >= 3 && !testedLately) {
     signals.push({
       level: 'watch',
       title: 'Getting old',
