@@ -477,12 +477,13 @@ export class Pit {
   }
 
   exportLibrary(): string {
+    // 'pit-batteries' is the format's name from before the rename; kept so old and new backups both restore
     return JSON.stringify({ app: 'pit-batteries', version: 1, catalog: this.state.catalog, sessions: this.state.sessions }, null, 2);
   }
 
   importLibrary(text: string): { batteries: number; sessions: number } {
     const data = JSON.parse(text) as { app?: string; catalog?: Battery[]; sessions?: StoredSession[] };
-    if (data.app !== 'pit-batteries' || !Array.isArray(data.catalog)) throw new Error('That file is not a Pit Batteries backup');
+    if (data.app !== 'pit-batteries' || !Array.isArray(data.catalog)) throw new Error('That file is not a Gompei Power backup');
     const have = new Set(this.state.catalog.map((b) => b.id));
     const incoming = data.catalog.filter((b) => Number.isInteger(b.id) && b.id >= 1 && b.id <= 250 && !have.has(b.id));
     if (incoming.length) this.saveCatalog([...this.state.catalog, ...incoming].sort((a, b) => a.id - b.id));

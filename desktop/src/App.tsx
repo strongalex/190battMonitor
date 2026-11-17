@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './components/ui';
+import { Logo } from './components/Logo';
 import { pit, usePit } from './lib/pit';
 import { BatteriesView } from './views/BatteriesView';
 import { HistoryView } from './views/HistoryView';
@@ -30,8 +31,8 @@ function Welcome() {
   const state = usePit();
   return (
     <div className="welcome">
-      <div className="brand-badge">190</div>
-      <h1>Pit Batteries</h1>
+      <Logo size={96} charge title="Gompei Power" className="welcome-logo" />
+      <h1>Gompei Power</h1>
       <p>
         Plug the charge monitor into this computer to see the rack live, say which battery is in which bay, and set the order for today's matches.
         The rack keeps working on its own when you unplug.
@@ -84,10 +85,10 @@ export function App() {
     <div className="app">
       <nav className="sidebar">
         <div className="brand">
-          <div className="brand-badge">190</div>
+          <Logo size={36} className="brand-logo" />
           <div>
-            <div className="brand-name">Pit Batteries</div>
-            <div className="brand-sub">Team 190</div>
+            <div className="brand-name">Gompei Power</div>
+            <div className="brand-sub">FRC Team 190</div>
           </div>
         </div>
         {PAGES.map((p) => (

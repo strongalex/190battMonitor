@@ -210,7 +210,7 @@ function Recap({ state }: { state: PitState }) {
     <div className="rc">
       <div className="rc-hero">
         <div>
-          <div className="rc-kicker">Team 190 battery rack</div>
+          <div className="rc-kicker">Gompei Power · FRC Team 190</div>
           <h2>{year} Season Recap</h2>
         </div>
         <select className="select rc-year" value={year} onChange={(e) => setYear(parseInt(e.target.value, 10))} aria-label="Season">

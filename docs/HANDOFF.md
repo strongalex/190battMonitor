@@ -1,6 +1,6 @@
-# Battery Charge Monitor System Guide and Handoff
+# Gompei Power System Guide and Handoff
 
-This is the single source of truth for the pit battery charge monitor. Read it top to bottom once. After that, the Troubleshooting and Commissioning sections are the ones you will come back to.
+Gompei Power is Team 190's pit battery system: the charge monitor on the rack and the desktop app that goes with it. This is the single source of truth for it. Read it top to bottom once. After that, the Troubleshooting and Commissioning sections are the ones you will come back to.
 
 ## 1. Status
 
@@ -314,7 +314,9 @@ Once, from the `desktop` folder:
 npm run shortcut
 ```
 
-This puts "Pit Batteries" on the desktop and in the Start menu. It opens the app with no terminal. Opening it again while it is running brings the window forward instead of starting a second copy. After pulling new code, run `npm install` and then `npm run build` once, so new packages are installed and the shortcut opens the new version. If you forget `npm install`, the build stops and says so.
+This puts "Gompei Power" on the desktop and in the Start menu, and removes the old "Pit Batteries" shortcut if there is one. It opens the app with no terminal. Opening it again while it is running brings the window forward instead of starting a second copy. After pulling new code, run `npm install` and then `npm run build` once, so new packages are installed and the shortcut opens the new version. If you forget `npm install`, the build stops and says so.
+
+The app was called Pit Batteries before it became Gompei Power. Its saved data (catalog, history, settings, API keys) stays in the same "Pit Batteries" folder in the user's app data, on purpose, so nothing is lost by the rename. Backups made under either name restore in both.
 
 `npm run dist` builds a standalone installer into `desktop/release` instead, which also makes a desktop shortcut and does not need Node.js on the PC it is installed on. Build it on Windows. `npm run dev` serves the page at http://localhost:5190 for Chrome or Edge.
 
@@ -676,4 +678,5 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | `desktop/assets/` | App icon |
 | `desktop/tests/` | App tests, run with `npm test` |
 | `tools/pit_monitor.py` | Command-line tool |
+| `branding/` | The logo. `gompei-power-logo.dxf` is the drawing in AutoCAD 2010 format, in millimeters, about 98 mm across; `gompei-power-logo-r12.dxf` is the same in R12 for older software and laser cutters. Layers: OUTER_RING, GOAT, BOLT, CHARGE_BARS_RED, CHARGE_BARS_GRAY, so each color cuts or prints on its own. The SVG and PNG are made from it. The app's copy is `desktop/src/components/logo.ts`, and the icons are in `desktop/assets/`. |
 | `sdcard/config.txt` | OpenLog settings, copy to the card |

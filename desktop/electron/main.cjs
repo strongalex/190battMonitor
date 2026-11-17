@@ -19,6 +19,11 @@ app.on('second-instance', () => {
   win.focus();
 });
 if (process.platform === 'win32') app.setAppUserModelId('org.team190.pitbatteries');
+// The app was called Pit Batteries before it became Gompei Power. Electron
+// names the folder that holds the catalog, history, settings and saved API
+// keys after the app, so it is pinned to the old name: renaming must never
+// leave a team's data behind.
+if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'Pit Batteries'));
 let win = null;
 let pickPort = null;   // callback waiting for the user's choice
 let ports = [];
@@ -33,7 +38,7 @@ function createWindow() {
     height: 860,
     minWidth: 900,
     minHeight: 600,
-    title: 'Pit Batteries',
+    title: 'Gompei Power',
     icon,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     backgroundColor: '#1c1c1e',
@@ -98,7 +103,7 @@ ipcMain.on('stream:open', (_e, url) => {
 // Reports and labels: print the page as it shows on paper, and save it.
 ipcMain.handle('pdf:save', async (e, name) => {
   if (!win || e.sender !== win.webContents) return null;
-  const safe = String(name || 'Pit Batteries').replace(/[^\w .-]+/g, '').slice(0, 80) || 'Pit Batteries';
+  const safe = String(name || 'Gompei Power').replace(/[^\w .-]+/g, '').slice(0, 80) || 'Gompei Power';
   const pdf = await win.webContents.printToPDF({ printBackground: true, pageSize: 'Letter', margins: { marginType: 'default' } });
   const r = await dialog.showSaveDialog(win, { defaultPath: `${safe}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (r.canceled || !r.filePath) return null;
@@ -115,7 +120,7 @@ apis.register(dev ? 'http://localhost:5190' : null);
 
 app.whenReady().then(() => {
   if (!dev && !fs.existsSync(page)) {
-    dialog.showErrorBox('Pit Batteries is not built yet', 'Open a terminal in the desktop folder and run:\n\n  npm run build\n\nThen open the app again.');
+    dialog.showErrorBox('Gompei Power is not built yet', 'Open a terminal in the desktop folder and run:\n\n  npm run build\n\nThen open the app again.');
     app.quit();
     return;
   }

@@ -80,7 +80,7 @@ export function HistoryView({ state, notify }: { state: PitState; notify: (text:
         <input ref={backupInput} type="file" accept=".json" hidden onChange={(e) => void restore(e.target.files)} />
         <button type="button" className="btn primary" onClick={() => logInput.current?.click()}>Import SD card logs…</button>
         <button type="button" className="btn" disabled={!sessions.length} onClick={exportCsv}>Export CSV</button>
-        <button type="button" className="btn" onClick={() => download('pit-batteries-backup.json', pit.exportLibrary(), 'application/json')}>Back up…</button>
+        <button type="button" className="btn" onClick={() => download('gompei-power-backup.json', pit.exportLibrary(), 'application/json')}>Back up…</button>
         <button type="button" className="btn" onClick={() => backupInput.current?.click()}>Restore…</button>
       </div>
 

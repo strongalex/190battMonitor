@@ -1,5 +1,6 @@
 // End-of-season report: one summary table, then a page per battery.
 // Shown full screen, printed or saved as a PDF from here.
+import { Logo } from '../components/Logo';
 import { useState } from 'react';
 import { formatWhen, LineChart } from '../components/ui';
 import { Battery, batteryStats, BatteryStats, LEVEL_LABEL, LoadTest, StoredSession } from '../lib/health';
@@ -88,9 +89,9 @@ export function ReportView({ state, onClose }: { state: PitState; onClose: () =>
 
       <div className="report-page">
         <header className="report-head">
-          <span className="report-badge">{plan.settings.team}</span>
+          <Logo size={52} title="Gompei Power" />
           <div>
-            <h1>Battery season report</h1>
+            <h1>Gompei Power season report</h1>
             <div className="report-sub">
               Team {plan.settings.team} · {new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}
               {dated.length > 0 && ` · charge logs from ${formatWhen(dated[0]).split(' · ')[0]} to ${formatWhen(dated[dated.length - 1]).split(' · ')[0]}`}

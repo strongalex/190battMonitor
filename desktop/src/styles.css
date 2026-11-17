@@ -86,13 +86,10 @@ input, textarea { user-select: text; }
 .mac .sidebar button { -webkit-app-region: no-drag; }
 
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; }
-.brand-badge {
-  width: 34px; height: 34px; border-radius: 9px;
-  background: linear-gradient(160deg, #c23743, #8f1f2a);
-  color: #fff; font-weight: 800; font-size: 13px; letter-spacing: -0.3px;
-  display: grid; place-items: center;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 3px rgba(0, 0, 0, 0.25);
-}
+.brand-logo { flex: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.2)); }
+.logo.charge .logo-bar { animation: logo-charge 0.3s ease-out both; }
+@keyframes logo-charge { from { fill: #6f6f6f; } to { fill: #931c30; } }
+@media (prefers-reduced-motion: reduce) { .logo.charge .logo-bar { animation: none; } }
 .brand-name { font-weight: 650; font-size: 14px; letter-spacing: -0.2px; }
 .brand-sub { color: var(--text-2); font-size: 11px; }
 
@@ -374,7 +371,7 @@ table.t td.dim { color: var(--text-3); }
 .sheet-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 
 .welcome { max-width: 520px; margin: 8vh auto 0; text-align: center; }
-.welcome .brand-badge { width: 64px; height: 64px; border-radius: 16px; font-size: 24px; margin: 0 auto 16px; }
+.welcome .welcome-logo { display: block; margin: 0 auto 16px; filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.18)); }
 .welcome h1 { font-size: 26px; letter-spacing: -0.5px; margin: 0 0 6px; }
 .welcome p { color: var(--text-2); margin: 0 0 18px; font-size: 14px; }
 .welcome .row { justify-content: center; }
@@ -440,7 +437,6 @@ a:hover { text-decoration: underline; }
   border-radius: 4px; --text: #1d1d1f; --text-2: #5f5f66; --text-3: #8e8e93; --line: #e3e3e8; --series: #0a6fb0; --surface: #fff; }
 .report-head { display: flex; gap: 14px; align-items: center; border-bottom: 3px solid #ac2b37; padding-bottom: 12px; margin-bottom: 16px; }
 .report-head h1 { margin: 0; font-size: 24px; letter-spacing: -0.4px; }
-.report-badge { background: #ac2b37; color: #fff; font-weight: 800; border-radius: 8px; padding: 6px 10px; font-size: 18px; }
 .report-sub { color: #5f5f66; font-size: 12px; }
 .report-tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 10px 0 14px; }
 .report-tiles > div { border: 1px solid #e3e3e8; border-radius: 6px; padding: 7px 9px; }

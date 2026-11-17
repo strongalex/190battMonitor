@@ -1,4 +1,6 @@
-# 190battMonitor
+<p align="center"><img src="branding/gompei-power-logo.svg" width="160" alt="Gompei Power logo"></p>
+
+# Gompei Power
 
 Charge status lightbars, match-day battery lights, and logging for Team 190's pit battery rack: five NOCO GEN5X3 chargers, 15 bays, one lightbar per bay, run by an Arduino Nano. A desktop app for the pit PC plugs in over USB to manage batteries, plan them against the match schedule, and run a pit TV display.
 
@@ -44,6 +46,7 @@ Start with [docs/HANDOFF.md](docs/HANDOFF.md). It covers how the system works, w
 | `firmware/test/` | Firmware tests that run on a PC against a simulated rack |
 | `desktop/` | The desktop app (Electron and React) |
 | `tools/pit_monitor.py` | Command-line fallback for live view, clock setting, and log summaries |
+| `branding/` | The Gompei Power logo: DXF (AutoCAD 2010, and R12 for older software and laser cutters), SVG, and a 1024 px PNG |
 | `sdcard/config.txt` | OpenLog settings. Copy to the microSD card. |
 
 ## Quick start
@@ -60,7 +63,7 @@ npm run app
 
 Press "Try the demo rack" to explore it with nothing plugged in, then "Try a sample event" on the Monitor screen.
 
-On Windows, `npm run shortcut` puts a Pit Batteries shortcut on the desktop and in the Start menu. After pulling new code, run `npm install` and then `npm run build`.
+On Windows, `npm run shortcut` puts a Gompei Power shortcut on the desktop and in the Start menu. After pulling new code, run `npm install` and then `npm run build`.
 
 API keys for Match13, The Blue Alliance and Nexus are entered in the app. They are stored encrypted on the PC and only sent to their own service.
 
