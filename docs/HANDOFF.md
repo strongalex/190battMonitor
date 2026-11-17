@@ -678,5 +678,5 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | `desktop/assets/` | App icon |
 | `desktop/tests/` | App tests, run with `npm test` |
 | `tools/pit_monitor.py` | Command-line tool |
-| `branding/` | The logo. `gompei-power-logo.dxf` is the drawing in AutoCAD 2010 format, in millimeters, about 98 mm across; `gompei-power-logo-r12.dxf` is the same in R12 for older software and laser cutters. Layers: OUTER_RING, GOAT, BOLT, CHARGE_BARS_RED, CHARGE_BARS_GRAY, so each color cuts or prints on its own. The SVG and PNG are made from it. The app's copy is `desktop/src/components/logo.ts`, and the icons are in `desktop/assets/`. |
+| `branding/` | The logo. `gompei-power-logo.dxf` is the drawing in AutoCAD 2010 format, in millimeters, about 98 mm across; `gompei-power-logo-r12.dxf` is the same in R12 for older software and laser cutters. Layers: OUTER_RING, GOAT, BOLT, CHARGE_BARS_RED, CHARGE_BARS_GRAY, so each color cuts or prints on its own. The SVG and PNG are made from it. The app's copy is `desktop/src/components/logoPaths.ts`, and the icons are in `desktop/assets/`. |
 | `sdcard/config.txt` | OpenLog settings, copy to the card |
