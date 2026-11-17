@@ -1,7 +1,7 @@
 // The Gompei Power logo: Gompei with a charge meter round him. On a white
 // disc, so it reads the same on light and dark backgrounds.
 import { CSSProperties } from 'react';
-import { LOGO_BARS, LOGO_BOLT, LOGO_CRIMSON, LOGO_GOAT, LOGO_GRAY, LOGO_H, LOGO_LIT_FROM, LOGO_LIT_TO, LOGO_RING, LOGO_W } from './logo';
+import { LOGO_BARS, LOGO_BOLT, LOGO_CRIMSON, LOGO_GOAT, LOGO_GRAY, LOGO_H, LOGO_LIT_FROM, LOGO_LIT_TO, LOGO_RING, LOGO_W } from './logoPaths';
 
 /** `charge` fills the meter bar by bar, the way the rack lights up, instead of drawing it still. */
 export function Logo({ size = 34, charge = false, className, title }: { size?: number; charge?: boolean; className?: string; title?: string }) {
