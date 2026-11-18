@@ -101,10 +101,14 @@ The full parts list with prices and links lives in the project cost sheet at htt
 
 | From | To | Notes |
 |---|---|---|
-| Charger positive, after its inline fuse | INA260 VIN+ | Keep the NOCO 7.5 A fuse upstream of the sensor |
-| INA260 VIN- | Bay connector positive | |
+| Charger positive | INA260 VIN+ | Cut the positive lead on the charger side of the NOCO fuse |
+| INA260 VIN- | The rest of the positive lead: through the NOCO fuse to the bay connector (SB120) positive | Leave the fuse where NOCO put it, near the battery end |
 | Charger negative | Bay connector negative | Runs straight through |
 | Charger negative | Logic GND through 100 ohm | 22 AWG sense wire |
+
+**Keep the fuse between the sensor and the battery.** The danger in a short is the battery, which can push hundreds of amps; the charger limits itself to 5 A. A fuse next to the battery protects everything on the charger side of it, and that now includes the sensor pod and its wiring. So the order on the positive lead is charger, sensor, fuse, SB120, battery. Do not move the fuse up to the charger end: the sensor pod would then sit unprotected on the battery side.
+
+The fuse is in the measured path, so its few milliohms show up in the resistance reading and, while charging, as a few hundredths of a volt. Every battery in that bay sees the same, so comparisons still hold. Changing a fuse can shift that bay's resistance readings by a milliohm or two, well inside what the wrong-battery check allows.
 
 The 100 ohm links give the sensors a ground reference so they can read voltage. The resistor limits current if two bank negatives ever sit at different potentials. Before tying them in, confirm with a multimeter that there is no voltage between any two bank negatives while charging.
 
