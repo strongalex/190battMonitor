@@ -577,9 +577,33 @@ Known gaps.
 
 ## 12. Commissioning
 
+### Hardware check
+
+`firmware/hw_check` is a small sketch that checks the hub without the main firmware. Use it when wiring the hub for the first time, or whenever something seems off. Upload it in place of `batt_monitor` (same board settings), check, then upload `batt_monitor` again. It only reads: the monitor's saved settings, history and clock are left alone.
+
+At start it lights each bar in bay order, then the whole chain red, green and blue. A bar lighting out of order means `BAY_CHAIN_POS` is off; a dark or wrong-colored pixel means that bar or its wiring. Then it shows:
+
+| Light | Meaning |
+|---|---|
+| Top of every bar, blinking green | Running on the external 5 V supply |
+| Top, blinking yellow | Looks like USB power only: the supply is off or not reaching the 5V pin |
+| Top, blinking red | Supply below 4.5 V |
+| Bottom, green | That bay's sensor answers and sees a battery |
+| Bottom, dim green | That bay's sensor answers, no battery |
+| Bottom, red | That bay's sensor does not answer |
+| Bottom, magenta on every bar | The mux does not answer |
+
+The Serial Monitor at 57600 baud gets the full report every 5 seconds: the supply voltage with its lowest and highest since start, the clock time and whether it ticks, the mux, and every bay's voltage and current, ending in ALL GOOD or SEE ABOVE. Send any character to run the light test again. Every line starts with `# check`, so if the SD logger records it, the app's log import skips it.
+
+**The surest power test: unplug the USB cable.** If the top lights keep blinking, the external supply is running the Nano. With USB plugged in too, the check can only judge by voltage: USB reaches the 5V pin through a diode on the Nano and reads a few tenths under 5 V, while the supply feeds it directly. The Nano's internal reference can be off by up to 10 percent, so for an exact voltage, measure the 5V pin with a multimeter and set `BANDGAP_MV` in the sketch to 1100 × (meter volts) ÷ (printed volts).
+
+`hw_check/config.h` is a copy of `batt_monitor/config.h`. After changing the bay layout, copy it over; `firmware/test/run.sh` fails if the two differ, and also runs the check sketch against the simulated rack.
+
+### Steps
+
 Do these in order. Do not connect chargers until step 5.
 
-1. **Hub on the bench.** Wire the Nano, mux, clock, and logger. Power from the 5 V supply. The crimson startup wave has nothing to show on yet. Connect with the desktop app, which sets the clock. The Monitor screen should show the firmware version and the clock.
+1. **Hub on the bench.** Wire the Nano, mux, clock, and logger. Power from the 5 V supply. Run the hardware check above: it should say external supply, mux ok and a ticking clock. Then upload `batt_monitor`. The crimson startup wave has nothing to show on yet. Connect with the desktop app, which sets the clock. The Monitor screen should show the firmware version and the clock.
 2. **One lightbar.** Connect a single bar. It should show one blinking magenta pixel, since no sensor is attached yet.
 3. **One sensor module.** Plug a module into mux channel 0. The matching bars should change to one dim white pixel.
 4. **All lightbars.** Wire the full chain. Power-cycle and watch the startup wave. It should sweep left to right and climb each bar from the bottom. In the app, click each bay and press "Blink this bay". The bar at that bay should blink. If the wrong bar blinks, fix `BAY_CHAIN_POS`. If a bar fills from the top, flip its entry in `BAY_DIN_TOP`.
@@ -673,6 +697,7 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | `docs/HANDOFF.md` | This guide |
 | `firmware/batt_monitor/batt_monitor.ino` | Firmware |
 | `firmware/batt_monitor/config.h` | All site settings and bay mapping |
+| `firmware/hw_check/` | Hardware check sketch: power, sensors, clock and lightbars |
 | `firmware/test/` | PC-side firmware tests and the simulated rack |
 | `desktop/` | Desktop app |
 | `desktop/src/lib/` | Serial protocol, link, app state, health signals, demo rack, event data (Match13, The Blue Alliance, Nexus), battery planning, match log, streams |

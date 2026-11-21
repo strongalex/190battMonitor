@@ -143,7 +143,27 @@ void EEPROMClass::write(int addr, uint8_t v) {
 // ---------- LEDs ----------
 Adafruit_NeoPixel::Adafruit_NeoPixel(uint16_t, uint8_t, int) {}
 Adafruit_NeoPixel::~Adafruit_NeoPixel() {}
-void Adafruit_NeoPixel::show() { sim.shows++; }
+void Adafruit_NeoPixel::show() {
+  sim.shows++;
+  if (sim.recordFrames) sim.frames.emplace_back(sim.pixels, sim.pixels + 120);
+}
+
+// ---------- pins and analog converter ----------
+uint8_t ADMUX = 0;
+uint16_t ADC = 0;
+AdcControl ADCSRA;
+AdcControl &AdcControl::operator|=(uint8_t bits) {
+  if (bits & _BV(ADSC)) {
+    // the 1.1 V reference measured against the rail, as the chip would
+    ADC = (uint16_t)(1100.0 * 1023.0 / sim.vccMv + 0.5);
+    bits &= ~_BV(ADSC);
+  }
+  v |= bits;
+  return *this;
+}
+void digitalWrite(uint8_t pin, uint8_t value) {
+  if (pin == 13) sim.led13 = value;
+}
 void Adafruit_NeoPixel::clear() { memset(sim.pixels, 0, sizeof(sim.pixels)); }
 void Adafruit_NeoPixel::setBrightness(uint8_t b) { sim.brightness = b; }
 void Adafruit_NeoPixel::setPixelColor(uint16_t n, uint32_t c) {
@@ -203,7 +223,7 @@ uint8_t TwoWire::requestFrom(uint8_t addr, uint8_t n) {
   if (addr == 0x68) {
     if (!sim.rtcPresent) return 0;
     int c[6];
-    civil(sim.rtcNow(), c);
+    civil(sim.rtcFrozen ? (uint32_t)sim.rtcBase : sim.rtcNow(), c);
     uint8_t regs[16] = {bcd(c[0]), bcd(c[1]), bcd(c[2]), 1, bcd(c[3]), bcd(c[4]), bcd(c[5])};
     for (int k = 0; k < 4; k++) regs[7 + k] = sim.rtcAlarm[k];
     regs[0x0F] = sim.rtcStopped ? 0x80 : 0x00;

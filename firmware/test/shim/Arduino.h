@@ -19,6 +19,29 @@ inline bool isDigit(char c) { return c >= '0' && c <= '9'; }
 uint32_t millis();
 void delay(uint32_t ms);
 
+// Pins and the analog converter, for the hardware check sketch: it reads its
+// own supply voltage by measuring the 1.1 V reference. A conversion finishes
+// the moment it starts, giving the reading for sim.vccMv.
+#ifndef _BV
+#define _BV(b) (1 << (b))
+#endif
+#define REFS0 6
+#define MUX3 3
+#define MUX2 2
+#define MUX1 1
+#define ADSC 6
+#define OUTPUT 1
+extern uint8_t ADMUX;
+extern uint16_t ADC;
+struct AdcControl {
+  uint8_t v = 0;
+  AdcControl &operator|=(uint8_t bits);
+  operator uint8_t() const { return v; }
+};
+extern AdcControl ADCSRA;
+inline void pinMode(uint8_t, uint8_t) {}
+void digitalWrite(uint8_t pin, uint8_t value);
+
 class SerialPort {
 public:
   void begin(uint32_t) {}
