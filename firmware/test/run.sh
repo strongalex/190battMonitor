@@ -13,4 +13,15 @@ if [ "$1" = "transcript" ]; then
   echo "wrote desktop/tests/fixtures/firmware_transcript.txt"
 else
   ./build/test_firmware ./build/fw.so
+  # the hardware check sketch keeps its own copy of the site settings
+  if ! cmp -s ../batt_monitor/config.h ../hw_check/config.h; then
+    echo "hw_check/config.h differs from batt_monitor/config.h. Copy batt_monitor/config.h over it."
+    exit 1
+  fi
+  g++ $FLAGS -fPIC -shared -fno-gnu-unique -x c++ -include Arduino.h ../hw_check/hw_check.ino -o build/hw_check.so
+  g++ $FLAGS -rdynamic test_hw_check.cpp sim.cpp -ldl -o build/test_hw_check
+  ./build/test_hw_check ./build/hw_check.so
+  g++ $FLAGS -fPIC -shared -fno-gnu-unique -x c++ -include Arduino.h ../bench_lights/bench_lights.ino -o build/bench_lights.so
+  g++ $FLAGS -rdynamic test_bench_lights.cpp sim.cpp -ldl -o build/test_bench_lights
+  ./build/test_bench_lights ./build/bench_lights.so
 fi

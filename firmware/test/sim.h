@@ -30,6 +30,7 @@ struct Sim {
   bool muxOk = true;
   bool rtcPresent = true;
   bool rtcStopped = false;  // coin cell died
+  bool rtcFrozen = false;   // answers, but its time stands still
   int64_t rtcBase = 0;      // seconds since 2000 at wallMs = rtcSetMs
   uint64_t rtcSetMs = 0;
   uint8_t rtcAlarm[4] = {0, 0, 0, 0};  // alarm 1 registers, kept by the coin cell
@@ -37,6 +38,10 @@ struct Sim {
   uint32_t pixels[120];
   uint8_t brightness = 0;
   unsigned shows = 0;
+  bool recordFrames = false;                  // keep a copy of every frame shown
+  std::vector<std::vector<uint32_t>> frames;
+  double vccMv = 5020;                        // the Nano's 5 V rail, for the hardware check
+  uint8_t led13 = 0;
   std::string out;
   std::deque<char> in;
 
