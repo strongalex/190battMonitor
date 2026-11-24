@@ -43,6 +43,7 @@ Start with [docs/HANDOFF.md](docs/HANDOFF.md). It covers how the system works, w
 |---|---|
 | `docs/HANDOFF.md` | System guide and handoff notes |
 | `firmware/batt_monitor/` | Arduino Nano firmware. Site settings are in `config.h`. |
+| `firmware/bench_lights/` | A light demo for a Nano with just 5 lightbars, with step-by-step setup in its README |
 | `firmware/hw_check/` | A check sketch for the Nano: is it on the external supply, and do the sensors, clock and lightbars all answer |
 | `firmware/test/` | Firmware tests that run on a PC against a simulated rack |
 | `desktop/` | The desktop app (Electron and React) |

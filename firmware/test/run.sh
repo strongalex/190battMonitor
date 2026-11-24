@@ -21,4 +21,7 @@ else
   g++ $FLAGS -fPIC -shared -fno-gnu-unique -x c++ -include Arduino.h ../hw_check/hw_check.ino -o build/hw_check.so
   g++ $FLAGS -rdynamic test_hw_check.cpp sim.cpp -ldl -o build/test_hw_check
   ./build/test_hw_check ./build/hw_check.so
+  g++ $FLAGS -fPIC -shared -fno-gnu-unique -x c++ -include Arduino.h ../bench_lights/bench_lights.ino -o build/bench_lights.so
+  g++ $FLAGS -rdynamic test_bench_lights.cpp sim.cpp -ldl -o build/test_bench_lights
+  ./build/test_bench_lights ./build/bench_lights.so
 fi

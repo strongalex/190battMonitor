@@ -698,6 +698,7 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | `firmware/batt_monitor/batt_monitor.ino` | Firmware |
 | `firmware/batt_monitor/config.h` | All site settings and bay mapping |
 | `firmware/hw_check/` | Hardware check sketch: power, sensors, clock and lightbars |
+| `firmware/bench_lights/` | Bench demo for a Nano with 5 lightbars: every rack light pattern, with setup steps |
 | `firmware/test/` | PC-side firmware tests and the simulated rack |
 | `desktop/` | Desktop app |
 | `desktop/src/lib/` | Serial protocol, link, app state, health signals, demo rack, event data (Match13, The Blue Alliance, Nexus), battery planning, match log, streams |
