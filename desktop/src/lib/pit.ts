@@ -47,7 +47,12 @@ export interface PitState {
   demo: boolean;
   portLabel: string;
   error: string | null;
-  status: { fw: string; boot: number; clock: string | null; sess: number } | null;
+  // clockAt is when the clock reading arrived, by this computer's time
+  status: { fw: string; boot: number; clock: string | null; clockAt: number; sess: number } | null;
+  hw: { clock: string; sd: string } | null;  // clock and SD check at power-up
+  map: number[] | null;  // bay each sensor feeds, index = mux channel * 3 + bank
+  // the last I2C scan; ch holds each mux channel's addresses
+  i2c: { done: boolean; mux: boolean; main: number[]; ch: number[][] } | null;
   bays: (BayView | null)[];
   ids: number[];
   order: { flags: number; next: number; items: OrderItem[] };
@@ -119,6 +124,9 @@ export function localNow(d = new Date()): string {
 function emptyDevice() {
   return {
     status: null,
+    hw: null,
+    i2c: null,
+    map: null,
     bays: new Array<BayView | null>(NUM_BAYS).fill(null),
     ids: zeros(),
     order: { flags: 0, next: 0, items: [] as OrderItem[] },
@@ -330,11 +338,30 @@ export class Pit {
   private onMessage(m: Message) {
     switch (m.kind) {
       case 'status':
-        this.set({ status: { fw: m.fw, boot: m.boot, clock: m.clock, sess: m.sess } });
+        this.set({ status: { fw: m.fw, boot: m.boot, clock: m.clock, clockAt: Date.now(), sess: m.sess } });
         break;
       case 'timeSet':
-        if (this.state.status) this.set({ status: { ...this.state.status, clock: m.clock } });
+        if (this.state.status) this.set({ status: { ...this.state.status, clock: m.clock, clockAt: Date.now() } });
+        // the firmware counts a clock that takes the time as working
+        if (this.state.hw && this.state.hw.clock !== 'STOPPED') this.set({ hw: { ...this.state.hw, clock: 'OK' } });
         break;
+      case 'hw':
+        this.set({ hw: { clock: m.clock, sd: m.sd } });
+        break;
+      case 'map':
+        this.set({ map: m.bays });
+        break;
+      case 'i2c': {
+        const cur = this.state.i2c ?? { done: false, mux: false, main: [], ch: [] };
+        if (m.part === 'mux') this.set({ i2c: { done: false, mux: !!m.ok, main: [], ch: [] } });
+        else if (m.part === 'main') this.set({ i2c: { ...cur, main: m.addrs ?? [] } });
+        else if (m.part === 'ch') {
+          const ch = [...cur.ch];
+          ch[m.ch ?? 0] = m.addrs ?? [];
+          this.set({ i2c: { ...cur, ch } });
+        } else this.set({ i2c: { ...cur, done: true } });
+        break;
+      }
       case 'bays':
         this.set({ ids: m.ids });
         break;
@@ -566,6 +593,27 @@ export class Pit {
     });
   }
 
+  // restarts the SD logger and blocks the monitor for up to about 10 s
+  checkHardware() {
+    return this.run('The clock and SD check', () =>
+      this.need().request(cmd.checkHardware(), (m) => m.kind === 'hw', { tries: 1, replyMs: 15000 }));
+  }
+
+  setMap(bays: number[]) {
+    const want = bays.join(',');
+    return this.run('The sensor map', () =>
+      this.need().request(cmd.map(bays), (m) => m.kind === 'map' && m.bays.join(',') === want));
+  }
+
+  resetMap() {
+    return this.run('The sensor map', () => this.need().request(cmd.mapReset(), (m) => m.kind === 'map'));
+  }
+
+  scanI2c() {
+    return this.run('The I2C scan', () =>
+      this.need().request(cmd.scanI2c(), (m) => m.kind === 'i2c' && m.part === 'end', { tries: 1, replyMs: 8000 }));
+  }
+
   playAnimation() {
     return this.run('The animation', async () => {
       // the monitor is busy for two seconds and sends nothing back
@@ -585,6 +633,22 @@ export function usePit(): PitState {
 }
 
 // ---------- helpers the views share ----------
+/** Which sensor feeds a bay, as mux channel and bank (both zero based). */
+export function sensorOf(state: PitState, bay: number): { ch: number; bank: number } {
+  const n = state.map ? state.map.indexOf(bay) : -1;
+  if (n < 0) return { ch: (bay - 1) % 5, bank: Math.floor((bay - 1) / 5) };  // the firmware's starting map, one pod per row
+  return { ch: Math.floor(n / 3), bank: n % 3 };
+}
+
+/** A new map with sensor n moved to a bay, swapping with the sensor that fed it. */
+export function moveSensor(map: number[], n: number, bay: number): number[] {
+  const next = [...map];
+  const other = next.indexOf(bay);
+  if (other >= 0) next[other] = next[n];
+  next[n] = bay;
+  return next;
+}
+
 export function batteryIn(state: PitState, bay: number): Battery | null {
   const id = state.ids[bay - 1];
   return id ? state.catalog.find((b) => b.id === id) ?? null : null;

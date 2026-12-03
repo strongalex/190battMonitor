@@ -17,7 +17,7 @@
 const uint8_t LED_PIN = 6;        // data pin, through a 330 ohm resistor to the first bar's DIN
 const uint8_t NUM_BARS = 5;
 const uint8_t PIX_PER_BAR = 8;    // 8 for NeoPixel Sticks. 1 for single pixels: each "bar" is one light
-const bool DIN_AT_TOP = false;    // true if the bars are mounted with their DIN end at the top
+const bool DIN_AT_TOP = true;    // true if the bars are mounted with their DIN end at the top
 const uint8_t BRIGHTNESS = 40;    // 0 to 255. 40 is safe on USB power alone with 5 sticks
 const uint16_t PAGE_MS = 8000;
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Link, Transport } from '../src/lib/link';
 import { Message, parseLine } from '../src/lib/protocol';
-import { Pit } from '../src/lib/pit';
+import { moveSensor, Pit } from '../src/lib/pit';
 import { SimRack } from '../src/lib/simulator';
 import { batteryStats, sessionKey, StoredSession } from '../src/lib/health';
 
@@ -92,7 +92,7 @@ describe('Pit with the demo rack', () => {
     expect(pit.state.error).toBeNull();
     expect(pit.state.conn).toBe('on');
     expect(pit.state.demo).toBe(true);
-    expect(pit.state.status?.fw).toBe('2.2.0-demo');
+    expect(pit.state.status?.fw).toBe('2.5.0-demo');
     expect(pit.state.catalog.length).toBe(14);
     expect(pit.state.sessions.length).toBeGreaterThan(50);
     expect(pit.state.ids.slice(0, 13)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0]);
@@ -204,5 +204,14 @@ describe('battery health signals', () => {
 
   it('ignores other batteries', () => {
     expect(batteryStats(battery, [session(1, { batt: 6 })], 2026).sessions).toEqual([]);
+  });
+});
+
+describe('sensor map', () => {
+  it('swaps when a sensor takes a bay another one feeds', () => {
+    const start = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    expect(moveSensor(start, 0, 13)).toEqual([13, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 14, 15]);
+    expect(moveSensor(start, 4, 5)).toEqual(start);
+    expect(new Set(moveSensor(start, 7, 2)).size).toBe(15);
   });
 });

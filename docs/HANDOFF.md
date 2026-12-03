@@ -7,7 +7,7 @@ Gompei Power is Team 190's pit battery system: the charge monitor on the rack an
 | Item | State |
 |---|---|
 | Electrical design | Complete on paper. Not yet built. |
-| Firmware 2.2 | Written. Compiles for the ATmega328P with no warnings. Passes its simulated-rack tests. Never run on hardware. |
+| Firmware 2.5 | Compiles for the ATmega328P. Passes its simulated-rack tests. Running on the bench with one sensor, the clock and the SD logger. Version 2.3 added the clock and SD check (`V`) and the I2C scan (`D`). Version 2.4 added the sensor map (`P`), set from the app. Version 2.5 makes the starting map one pod per row. None of them change the EEPROM layout, so nothing stored is lost. |
 | Desktop app | Written. Tested against the demo rack, output captured from the firmware tests, Match13's published example data, and Nexus data shaped after PitFUSION's notes. Never used with a real serial port, a real API key, or a live stream. |
 | Command-line tool | Updated for the new log columns. Serial features untested. |
 | Lightbar mounts | Concept only. No CAD yet. |
@@ -136,11 +136,12 @@ Keep each I2C cable under about one metre.
 | A5 (SCL) | Mux SCL, DS3231 SCL |
 | D6 | 330 ohm resistor, then DIN of the first lightbar |
 | D1 (TX) | 1 k resistor to logger RXI. 2 k resistor from logger RXI to GND. |
+| D4 | Logger TXO, optional. The clock and SD check and the hardware check use it to confirm the SD card. |
 | RESET | 10 uF capacitor to GND, positive leg on RESET, on a removable jumper |
 
 Mux channels SD0/SC0 through SD4/SC4 go to chargers 1 through 5. Leave the mux address jumpers open for 0x70.
 
-Do not connect the logger TXO pin to the Nano. The Nano only talks to the logger.
+Never connect the logger TXO pin to D0 (RX). That pin belongs to the USB link. TXO to D4 is safe. The logger's 3.3 V output reads as high on the Nano without a divider.
 
 ### 6.4 I2C address map
 
@@ -176,11 +177,11 @@ Three tables in `firmware/batt_monitor/config.h` tie the electronics to the bays
 
 | Table | Meaning |
 |---|---|
-| `SENSOR_BAY` | Which bay each charger bank feeds |
+| `SENSOR_BAY` | Which bay each charger bank feeds, until the app sets its own map. It starts as one pod per row: mux channel 0 covers bays 1, 6 and 11, channel 1 covers 2, 7 and 12, and so on, bank 1 in column 1. |
 | `BAY_CHAIN_POS` | Where each bay's bar sits in the LED data chain |
 | `BAY_DIN_TOP` | Whether that bar's DIN end is at the top |
 
-`SENSOR_BAY` ships as a placeholder. It must be edited once the charger leads are traced. The Commissioning section explains how.
+`SENSOR_BAY` ships as a placeholder. The easier way to fix it is the **Sensor map** card on the app's Monitor screen. Each mux channel has a "Feeds" choice that moves its whole pod to a row of the rack, like row 3 for bays 3, 8 and 13, and a bay choice for each of its three sensors. Picking a bay that another sensor already feeds swaps the two. The monitor saves the map in its own EEPROM block, so it survives restarts and reflashing, and `SENSOR_BAY` is only the starting point. "Back to the map in config.h" undoes it. After the last I2C scan, a dot beside each sensor shows whether it answered.
 
 The monitor cannot tell batteries apart. It knows a battery by the bay it sits in. The desktop app tells it which battery that is, and from then on the monitor assumes whatever comes back to that bay is the same battery. Return each battery to its own bay, or update the bay in the app when you move one.
 
@@ -199,6 +200,25 @@ The build uses about 23.8 KB of 30.7 KB flash and about 1.6 KB of 2 KB RAM, coun
 
 The first boot of a new EEPROM layout clears what the monitor had stored: battery ids per bay, the match order, marks, brightness, quiet hours, cart backups and the stored sessions. Version 2.2 has a new layout, so after flashing it, connect the app and set the bays again; the app sends its cart backups by itself. The app's catalog and history are not affected. Collect the stored sessions with the app before flashing. Version 2.2 also keeps eight spare bytes in the settings block, so a future setting can be added there without another wipe.
 
+**Clock and SD check**
+
+The app's Monitor screen has a **Check the clock and SD card** button. It sends `V`. The monitor stops for 4 to 10 seconds while it checks. Then it shows the results on every bar for 3 seconds before going back to the charge display.
+
+| Light | Green | Yellow | Red |
+|---|---|---|---|
+| Second from the top, clock | Answers and ticks | Answers but lost its time or stands still. Check the coin cell. | Does not answer at 0x68. Check its wires. |
+| Third from the top, SD logger | Card ready | No reply. Usually the TXO to D4 wire is missing. | Logger runs but cannot open the card. Reseat it or reformat it FAT32. |
+
+The results print as `# hw,clock,OK,sd,OK` and show on the Monitor screen. The clock value is `OK`, `NO ANSWER`, `LOST TIME` or `STOPPED`. The SD value is `OK`, `CARD FAILED`, `NO REPLY`, `OFF` or `SKIPPED`. A clock that lost its time reads `OK` once the app sets it.
+
+The SD check sends the logger its escape (three ctrl-Z), then `reset`. The logger restarts and prints `12<`. The 1 means it is running and the 2 means the card opened. The Nano listens on D4 by polling, so it needs no extra RAM. Without the TXO wire nothing comes back and the check reports `NO REPLY`. The restart starts a new LOG file. Set `SD_CHECK` to false in `config.h` to skip the SD part.
+
+At power-up only the quick part runs. It asks the clock if it answers and if it ever lost its time, which takes no noticeable time. The SD value is the result of the last full check, saved in the clock's spare alarm 2 register. It reads `SKIPPED` until the first full check, or when the clock does not answer.
+
+**I2C scan**
+
+The Monitor screen's **Scan the I2C bus** button sends `D`. It lists every address that answers, on the main bus first, then on each mux channel. Each channel should show 0x40, 0x41 and 0x44 for its charger's three sensors, and any missing one is marked. The main bus should show the clock at 0x68, and the mux line says whether it answers at 0x70. With `USE_MUX` false, a sensor wired straight to the Nano shows on the main bus. The scan takes well under a second unless the bus is jammed.
+
 **Design notes worth knowing**
 
 - The INA260 and DS3231 are read with raw `Wire` calls. Library objects for 15 sensors would not fit in RAM.
@@ -206,6 +226,7 @@ The first boot of a new EEPROM layout clears what the monitor had stored: batter
 - For the same reason the firmware holds the LED frame while a serial command is arriving, and for 80 ms after any serial byte. The app sends one wake-up byte, waits, then sends the command.
 - State changes are debounced. A bay needs 2 seconds to change state, 4 seconds to go from empty to red, 10 seconds to be called full, and 30 seconds to drop from charging or full to red.
 - The percentage never counts down during a charge. Low current only counts as taper once the voltage is above `V_TAPER`, so a charger easing in does not jump the bar ahead.
+- A reading above `V_MAX` counts as an empty bay. A charger flashes near 19 V for a moment when its battery is pulled, and without this the bar showed taper for a few seconds.
 - Everything the app can change lives in one small block of EEPROM: battery id per bay, match order, manual marks, brightness, quiet hours, cart backups.
 - That block and the counter checkpoint are each stored twice with a checksum. A save overwrites the older copy. If power dies mid-save, the other copy is used.
 - The time is parked in the DS3231 alarm registers every 10 seconds. Those four bytes are kept alive by the coin cell and never wear out. After a restart they tell the firmware how long the power was out.
@@ -218,7 +239,10 @@ Every command that changes something answers with a line showing the new state. 
 
 | Command | Action | Answer |
 |---|---|---|
-| `?` | Print firmware version, boot count, clock, and newest session number | `# fw,...` |
+| `?` | Print firmware version, boot count, clock, and newest session number, then the last clock and SD check | `# fw,...` and `# hw,...` |
+| `V` | Check the clock and SD card. Takes 4 to 10 seconds. | `# hw,...` |
+| `P 13 14 15 4 5 6 ...` | Set the bay each sensor feeds, 15 bays in sensor order (channel 0 bank 1 first). A map that skips or repeats a bay is refused. `P 0` goes back to `SENSOR_BAY`. `P` alone just prints it. | `# map,...` |
+| `D` | Scan the I2C bus: the main bus with every mux channel off, then what each channel adds. Addresses are hex. | `# i2c,mux,1`, `# i2c,main,68`, `# i2c,ch,0,40,41,44` for each channel, then `# i2c,end` |
 | `T 2026-11-12 14:30:00` | Set the clock | `# time set,...` |
 | `L` | Start or extend live output for 60 seconds | `# live on`, then `L` lines every 2 seconds |
 | `I 7` | Blink bay 7 white for 15 seconds. `I 0` stops. | `# identify,7` |
@@ -382,7 +406,7 @@ When The Blue Alliance posts a win for us, the rack plays the celebration. Only 
 
 **Quiet hours**
 
-Set on the Monitor screen, stored in the monitor. Inside the hours the rack runs at a sixth of its brightness. It also dims after three hours with nothing charging and no changes. Anything that needs eyes wakes it: a battery going in or out, a command from the app, an identify or a match alert.
+Set on the Monitor screen, stored in the monitor. A fresh monitor starts with quiet hours from 22:00 to 06:00, set by `QUIET_FROM_DEFAULT` and `QUIET_TO_DEFAULT` in `config.h`. Quiet hours need the clock. Inside the hours the rack runs at a sixth of its brightness. It also dims after three hours with nothing charging and no changes. Anything that needs eyes wakes it: a battery going in or out, a command from the app, an identify or a match alert.
 
 **Cart backups**
 
@@ -579,7 +603,7 @@ Known gaps.
 
 ### Hardware check
 
-`firmware/hw_check` is a small sketch that checks the hub without the main firmware. Use it when wiring the hub for the first time, or whenever something seems off. Upload it in place of `batt_monitor` (same board settings), check, then upload `batt_monitor` again. It only reads: the monitor's saved settings, history and clock are left alone.
+`firmware/hw_check` is a small sketch that checks the hub without the main firmware. Use it when wiring the hub for the first time, or whenever something seems off. Upload it in place of `batt_monitor` (same board settings), check, then upload `batt_monitor` again. It never writes the monitor's saved settings, history or clock. It does restart the SD logger, which starts a new LOG file on the card.
 
 At start it lights each bar in bay order, then the whole chain red, green and blue. A bar lighting out of order means `BAY_CHAIN_POS` is off; a dark or wrong-colored pixel means that bar or its wiring. Then it shows:
 
@@ -588,12 +612,22 @@ At start it lights each bar in bay order, then the whole chain red, green and bl
 | Top of every bar, blinking green | Running on the external 5 V supply |
 | Top, blinking yellow | Looks like USB power only: the supply is off or not reaching the 5V pin |
 | Top, blinking red | Supply below 4.5 V |
+| Second from top, green | Clock answers and ticks |
+| Second from top, yellow | Clock answers but lost its time or stands still. Check the coin cell, then set the clock from the app. |
+| Second from top, red | Clock does not answer at 0x68 |
+| Third from top, green | SD logger restarted and opened its card |
+| Third from top, red | SD logger runs but cannot open the card. Reseat it or reformat it FAT32. |
+| Third from top, yellow | No reply from the SD logger. Usually TXO is not wired to D4. |
 | Bottom, green | That bay's sensor answers and sees a battery |
 | Bottom, dim green | That bay's sensor answers, no battery |
 | Bottom, red | That bay's sensor does not answer |
 | Bottom, magenta on every bar | The mux does not answer |
 
-The Serial Monitor at 57600 baud gets the full report every 5 seconds: the supply voltage with its lowest and highest since start, the clock time and whether it ticks, the mux, and every bay's voltage and current, ending in ALL GOOD or SEE ABOVE. Send any character to run the light test again. Every line starts with `# check`, so if the SD logger records it, the app's log import skips it.
+The Serial Monitor at 57600 baud gets the full report every 5 seconds: the supply voltage with its lowest and highest since start, the clock time and whether it ticks, the mux, and every bay's voltage and current, ending in ALL GOOD or SEE ABOVE. Send `s` to check the SD logger again, or any other character to run the light test again. Every line starts with `# check`, so if the SD logger records it, the app's log import skips it.
+
+**SD logger check.** At start the sketch sends OpenLog its escape (three ctrl-Z), then `reset`. OpenLog restarts and prints `12<`. The 1 means it is running and the 2 means the card opened. Hearing that needs the optional TXO to D4 wire. Without the wire the check still restarts the logger but reports no reply, and a no reply never fails the check. Either way, the surest proof is on the card. Put it in a PC and open the newest LOG file. It should hold the `# check` lines. The logger's own LEDs help too. Blue STAT1 flickers as characters arrive and blinks 3 times when the card fails. Green STAT2 blinks each time 512 bytes get written to the card.
+
+With `USE_MUX` false the check skips the mux and reads only charger 1's sensors off the main bus. The other bays' bottom lights stay dark.
 
 **The surest power test: unplug the USB cable.** If the top lights keep blinking, the external supply is running the Nano. With USB plugged in too, the check can only judge by voltage: USB reaches the 5V pin through a diode on the Nano and reads a few tenths under 5 V, while the supply feeds it directly. The Nano's internal reference can be off by up to 10 percent, so for an exact voltage, measure the 5V pin with a multimeter and set `BANDGAP_MV` in the sketch to 1100 × (meter volts) ÷ (printed volts).
 
@@ -623,6 +657,9 @@ All values are in `config.h`.
 | `I_BULK` | The bar jumps to 75 percent too early or too late |
 | `V_BULK_LO`, `V_BULK_HI` | The bar starts too high or stalls before absorption |
 | `V_TAPER` | The bar turns orange too early, while the charger is still ramping up. Raise it. |
+| `V_MAX` | A bay flashes orange or logs TAPER as its battery is pulled. Lower it, but keep it above 16.5 V, the charger's repair mode. |
+| `SD_CHECK` | The logger's TXO is not wired to D4. Set it to false to skip the SD part of the check. |
+| `HW_SHOW_MS` | The clock and SD lights after a check go by too fast or too slow |
 | `I_CHARGING` | Bays turn green while the charger is still finishing |
 | `HOLD_DETECT_MS` | A freshly plugged-in battery flashes red before its charger starts. Raise it. |
 | `COL_...` | A color reads wrong through the diffuser. `COL_USED` is purple and `COL_NEXT` is light blue. |
@@ -655,6 +692,8 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | Flicker or wrong colors far from the supply | Voltage drop. Check trunk connections and the capacitor. |
 | Log has no timestamps | Clock not set, or the coin cell is dead |
 | SD card empty or garbled | Baud mismatch. Check `config.txt` and the RX divider. |
+| Third light from the top red after a check | The SD logger cannot open its card. Reseat it, or reformat it FAT32. |
+| Second light from the top yellow or red after a check | Clock trouble. Yellow, check the coin cell. Red, check the clock's wires. |
 | Upload fails | RESET capacitor still fitted, or wrong bootloader option |
 | Nano reboots when the PC connects | RESET capacitor missing |
 | Whole rack is dim | Quiet hours, or three hours with nothing charging. Anything happening wakes it. |
@@ -697,7 +736,7 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | `docs/HANDOFF.md` | This guide |
 | `firmware/batt_monitor/batt_monitor.ino` | Firmware |
 | `firmware/batt_monitor/config.h` | All site settings and bay mapping |
-| `firmware/hw_check/` | Hardware check sketch: power, sensors, clock and lightbars |
+| `firmware/hw_check/` | Hardware check sketch: power, sensors, clock, SD logger and lightbars |
 | `firmware/bench_lights/` | Bench demo for a Nano with 5 lightbars: every rack light pattern, with setup steps |
 | `firmware/test/` | PC-side firmware tests and the simulated rack |
 | `desktop/` | Desktop app |

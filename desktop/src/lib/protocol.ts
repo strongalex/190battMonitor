@@ -68,6 +68,10 @@ export type Message =
   | { kind: 'liveOn' }
   | { kind: 'sessionsEnd'; last: number }
   | { kind: 'resumed'; outageS: number }
+  | { kind: 'hw'; clock: string; sd: string }
+  | { kind: 'sdRestart' }
+  | { kind: 'map'; bays: number[] }
+  | { kind: 'i2c'; part: 'mux' | 'main' | 'ch' | 'end'; ch?: number; addrs?: number[]; ok?: boolean }
   | { kind: 'note'; text: string };
 
 const STATES: BayState[] = ['EMPTY', 'CHARGING', 'TAPER', 'FULL', 'IDLE', 'FAULT'];
@@ -152,6 +156,26 @@ function parseStatus(f: string[]): Message | null {
   return { kind: 'status', fw: f[1], boot, clock: f[5] === 'NOT SET' ? null : f[5], sess: Number.isNaN(sess) ? 0 : sess };
 }
 
+function parseI2c(f: string[]): Message | null {
+  const hex = (xs: string[]) => {
+    const out = xs.map((x) => (/^[0-9A-Fa-f]{1,2}$/.test(x) ? parseInt(x, 16) : NaN));
+    return out.some(Number.isNaN) ? null : out;
+  };
+  const part = f[1];
+  if (part === 'mux') return { kind: 'i2c', part, ok: f[2] === '1' };
+  if (part === 'end') return { kind: 'i2c', part };
+  if (part === 'main') {
+    const addrs = hex(f.slice(2));
+    return addrs ? { kind: 'i2c', part, addrs } : null;
+  }
+  if (part === 'ch') {
+    const ch = int(f[2] ?? '');
+    const addrs = hex(f.slice(3));
+    return !Number.isNaN(ch) && addrs ? { kind: 'i2c', part, ch, addrs } : null;
+  }
+  return null;
+}
+
 function parseOrder(f: string[]): Message | null {
   // # order,flags,next,3,7u,1
   const flags = int(f[1] ?? '');
@@ -177,6 +201,17 @@ export function parseLine(raw: string): Message | null {
   if (line.startsWith('#')) {
     const head = f[0];
     if (head === '# fw') return parseStatus(f);
+    // # hw,clock,OK,sd,NO REPLY   the power-up check
+    if (head === '# hw') return f[1] === 'clock' && f[3] === 'sd' && f[2] && f[4] ? { kind: 'hw', clock: f[2], sd: f[4] } : null;
+    // # i2c,mux,1  # i2c,main,68  # i2c,ch,0,40,41,44  # i2c,end   from the D scan
+    if (head === '# i2c') return parseI2c(f);
+    // # map,1,2,3,...  the bay each sensor feeds, index = mux channel * 3 + bank
+    if (head === '# map') {
+      const bays = intList(f.slice(1));
+      return bays && bays.length === NUM_BAYS ? { kind: 'map', bays } : null;
+    }
+    // the SD logger restart, with its escape characters on the same line
+    if (line.startsWith('# sd restart')) return { kind: 'sdRestart' };
     if (head === '# bays') {
       const ids = intList(f.slice(1));
       return ids ? { kind: 'bays', ids } : null;
@@ -249,6 +284,10 @@ export const cmd = {
   identify: (bay: number) => `I ${bay}`,
   sessionsAfter: (seq: number) => `H ${seq}`,
   animation: () => 'Z',
+  checkHardware: () => 'V',
+  scanI2c: () => 'D',
+  map: (bays: number[]) => `P ${bays.join(' ')}`,
+  mapReset: () => 'P 0',
   alert: (bay: number, seconds: number) => `M ${bay} ${Math.round(seconds)}`,
   win: () => 'W',
   quiet: (from: number, to: number) => `Q ${from} ${to}`,

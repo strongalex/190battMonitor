@@ -20,6 +20,8 @@ struct SimBay {
   double ir = 0.020;        // ohms, battery plus leads
   bool done = false;
   double v = 0, i = 0;      // what the sensor reports
+  double flashV = 0;        // charger output for a moment after a pull
+  double flashFor = 0;      // seconds of flash left
 };
 
 struct Sim {
@@ -34,7 +36,8 @@ struct Sim {
   int64_t rtcBase = 0;      // seconds since 2000 at wallMs = rtcSetMs
   uint64_t rtcSetMs = 0;
   uint8_t rtcAlarm[4] = {0, 0, 0, 0};  // alarm 1 registers, kept by the coin cell
-  SimBay bay[15];           // index = bay - 1 (default SENSOR_BAY mapping)
+  uint8_t rtcAlarm2 = 0;                // alarm 2 minutes register, also kept
+  SimBay bay[15];           // index = bay - 1, wired as SENSOR_BAY says
   uint32_t pixels[120];
   uint8_t brightness = 0;
   unsigned shows = 0;
@@ -44,6 +47,17 @@ struct Sim {
   uint8_t led13 = 0;
   std::string out;
   std::deque<char> in;
+  bool cold = true;          // the next boot is a power-up, not a reset
+  bool logPresent = true;   // OpenLog on the Nano's TX
+  bool logWired = true;     // its TXO wired back to D4
+  bool cardOk = true;
+  bool logCommand = false;  // in command mode
+  int logEsc = 0;           // escape characters in a row
+  uint64_t logLastMs = 0;   // when the last byte arrived
+  int logRestarts = 0;
+  std::string logLine;
+  std::deque<char> logOut;  // what OpenLog sends back
+  void logByte(char c);
 
   Sim();
   void advance(uint32_t ms);  // move time and the battery model

@@ -31,6 +31,7 @@ void delay(uint32_t ms);
 #define MUX1 1
 #define ADSC 6
 #define OUTPUT 1
+#define INPUT_PULLUP 2
 extern uint8_t ADMUX;
 extern uint16_t ADC;
 struct AdcControl {
@@ -45,6 +46,7 @@ void digitalWrite(uint8_t pin, uint8_t value);
 class SerialPort {
 public:
   void begin(uint32_t) {}
+  void flush() {}
   int available();
   int read();
   void print(const __FlashStringHelper *s);

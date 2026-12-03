@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { barInput, Icon, LedBar, LineChart, volts } from '../components/ui';
 import { BayDetails, HoverCard } from '../components/BayDetails';
 import { describeState, duration } from '../lib/lights';
-import { batteryIn, batteryLabel, bayOf, nextBay, pit, PitState } from '../lib/pit';
+import { batteryIn, batteryLabel, bayOf, nextBay, pit, PitState, sensorOf } from '../lib/pit';
 import { MARK_COLORS, NUM_BAYS } from '../lib/protocol';
 import { Mismatch, mismatchKey, rackMismatches } from '../lib/fingerprint';
 import { load, save } from '../lib/storage';
@@ -73,7 +73,7 @@ function Inspector({ state, bay, onClose }: { state: PitState; bay: number; onCl
         <div className="insp-head">
           <LedBar input={barInput(state, bay)} />
           <div>
-            <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>Bay {bay} · charger {Math.floor((bay - 1) / 3) + 1}</div>
+            <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>Bay {bay} · charger {sensorOf(state, bay).ch + 1}</div>
             <div className="title">{batteryLabel(state, bay)}</div>
           </div>
           <span className="grow" />

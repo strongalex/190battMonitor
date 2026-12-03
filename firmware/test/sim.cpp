@@ -2,7 +2,9 @@
 #include "Arduino.h"
 #include "Wire.h"
 #include "EEPROM.h"
+#include "SoftwareSerial.h"
 #include "Adafruit_NeoPixel.h"
+#include "../batt_monitor/config.h"
 #include <stdio.h>
 
 Sim sim;
@@ -70,6 +72,12 @@ void Sim::pull(int b) { bay[b - 1].present = false; }
 // 14.4 V, then the charger drops to a 13.2 V float.
 static void stepBay(SimBay &s, double dt) {
   if (!s.present) {
+    if (s.flashFor > 0) {
+      s.flashFor -= dt;
+      s.v = s.flashV;
+      s.i = 0;
+      return;
+    }
     s.v = 0.01;
     s.i = 0;
     return;
@@ -111,6 +119,64 @@ void Sim::advance(uint32_t ms) {
 uint32_t millis() { return (uint32_t)(sim.wallMs - sim.bootMs); }
 void delay(uint32_t ms) { sim.advance(ms); }
 
+// Everything printed also reaches the simulated OpenLog.
+static void emit(const std::string &s) {
+  sim.out += s;
+  for (char c : s) sim.logByte(c);
+}
+
+void Sim::logByte(char c) {
+  if (!logPresent) return;
+  if (!logCommand) {
+    // like OpenLog, an escape only counts at the start of a read: after a
+    // pause, or right behind another counted escape
+    bool fresh = wallMs - logLastMs >= 20;
+    logLastMs = wallMs;
+    logEsc = c == 26 && (fresh || logEsc > 0) ? logEsc + 1 : 0;
+    if (logEsc == 3) {
+      logCommand = true;
+      logEsc = 0;
+      logLine.clear();
+      if (logWired) for (char r : std::string("\r\n>")) logOut.push_back(r);
+    }
+    return;
+  }
+  if (logWired) logOut.push_back(c);  // echo is on in config.txt
+  if (c == '\r') {
+    if (logLine == "reset") {
+      logCommand = false;
+      logRestarts++;
+      if (logWired) for (char r : std::string(cardOk ? "12<" : "1")) logOut.push_back(r);
+    }
+    logLine.clear();
+  } else if (c != '\n') {
+    logLine += c;
+  }
+}
+
+bool coldBoot() { return sim.cold; }
+
+// The main firmware polls OpenLog's TXO at power-up.
+int logRead(uint16_t ms) {
+  for (uint32_t t = 0;; t++) {
+    if (!sim.logOut.empty()) {
+      char c = sim.logOut.front();
+      sim.logOut.pop_front();
+      return (unsigned char)c;
+    }
+    if (t >= ms) return -1;
+    sim.advance(1);
+  }
+}
+
+int SoftwareSerial::available() { return (int)sim.logOut.size(); }
+int SoftwareSerial::read() {
+  if (sim.logOut.empty()) return -1;
+  char c = sim.logOut.front();
+  sim.logOut.pop_front();
+  return (unsigned char)c;
+}
+
 int SerialPort::available() { return (int)sim.in.size(); }
 int SerialPort::read() {
   if (sim.in.empty()) return -1;
@@ -118,20 +184,20 @@ int SerialPort::read() {
   sim.in.pop_front();
   return (unsigned char)c;
 }
-void SerialPort::print(const __FlashStringHelper *s) { sim.out += (const char *)s; }
-void SerialPort::print(const char *s) { sim.out += s; }
-void SerialPort::print(char c) { sim.out += c; }
-void SerialPort::print(unsigned char v) { sim.out += std::to_string((unsigned)v); }
-void SerialPort::print(int v) { sim.out += std::to_string(v); }
-void SerialPort::print(unsigned int v) { sim.out += std::to_string(v); }
-void SerialPort::print(long v) { sim.out += std::to_string(v); }
-void SerialPort::print(unsigned long v) { sim.out += std::to_string(v); }
+void SerialPort::print(const __FlashStringHelper *s) { emit((const char *)s); }
+void SerialPort::print(const char *s) { emit(s); }
+void SerialPort::print(char c) { emit(std::string(1, c)); }
+void SerialPort::print(unsigned char v) { emit(std::to_string((unsigned)v)); }
+void SerialPort::print(int v) { emit(std::to_string(v)); }
+void SerialPort::print(unsigned int v) { emit(std::to_string(v)); }
+void SerialPort::print(long v) { emit(std::to_string(v)); }
+void SerialPort::print(unsigned long v) { emit(std::to_string(v)); }
 void SerialPort::print(double v, int digits) {
   char buf[32];
   snprintf(buf, sizeof(buf), "%.*f", digits, v);
-  sim.out += buf;
+  emit(buf);
 }
-void SerialPort::println() { sim.out += "\r\n"; }
+void SerialPort::println() { emit("\r\n"); }
 
 // ---------- EEPROM ----------
 uint8_t EEPROMClass::read(int addr) { return sim.eeprom[addr & 1023]; }
@@ -182,7 +248,9 @@ static int inaIndex(uint8_t addr) {
   int bank = addr == 0x40 ? 0 : addr == 0x41 ? 1 : addr == 0x44 ? 2 : -1;
   if (bank < 0 || !sim.muxOk) return -1;
   for (int ch = 0; ch < 5; ch++) {
-    if (muxMask == (1 << ch)) return sim.bay[ch * 3 + bank].sensorOk ? ch * 3 + bank : -1;
+    if (muxMask != (1 << ch)) continue;
+    int b = SENSOR_BAY[ch * 3 + bank] - 1;  // the bay this sensor's leads go to
+    return sim.bay[b].sensorOk ? b : -1;
   }
   return -1;
 }
@@ -210,6 +278,8 @@ uint8_t TwoWire::endTransmission(bool) {
       if (!(tx[1] & 0x80)) sim.rtcStopped = false;
     } else if (tx.size() == 5 && regPtr == 0x07) {
       for (int k = 0; k < 4; k++) sim.rtcAlarm[k] = tx[1 + k];
+    } else if (tx.size() == 2 && regPtr == 0x0B) {
+      sim.rtcAlarm2 = tx[1];
     }
     return 0;
   }
@@ -226,6 +296,7 @@ uint8_t TwoWire::requestFrom(uint8_t addr, uint8_t n) {
     civil(sim.rtcFrozen ? (uint32_t)sim.rtcBase : sim.rtcNow(), c);
     uint8_t regs[16] = {bcd(c[0]), bcd(c[1]), bcd(c[2]), 1, bcd(c[3]), bcd(c[4]), bcd(c[5])};
     for (int k = 0; k < 4; k++) regs[7 + k] = sim.rtcAlarm[k];
+    regs[0x0B] = sim.rtcAlarm2;
     regs[0x0F] = sim.rtcStopped ? 0x80 : 0x00;
     for (uint8_t k = 0; k < n; k++) rx.push_back(regs[(regPtr + k) & 15]);
     return n;

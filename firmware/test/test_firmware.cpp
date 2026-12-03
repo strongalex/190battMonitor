@@ -181,11 +181,11 @@ static void testEmptyRack() {
   freshRack();
   std::vector<std::string> lines = takeLines();
   CHECK(lastLine(lines, "tag,time,boot").size() > 0);
-  CHECK(lastLine(lines, "# fw").find("# fw,2.2.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(lines, "# fw").find("# fw,2.5.0,boot,1,clock,2026-11-15T09:00:0") == 0);
   CHECK(lastLine(lines, "# fw").find(",sess,0") != std::string::npos);
   CHECK_EQ(lastLine(lines, "# bays"), "# bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0");
   CHECK_EQ(lastLine(lines, "# order"), "# order,0,0");
-  CHECK_EQ(lastLine(lines, "# set"), "# set,60,0,0,0");
+  CHECK_EQ(lastLine(lines, "# set"), "# set,60,22,6,0");
   run(1);
   for (int bay = 1; bay <= 15; bay++) CHECK_EQ(bar(bay), "W.......");
   CHECK(sim.brightness == BRIGHTNESS_DEFAULT);
@@ -203,6 +203,144 @@ static void testStartupAnimation() {
   run(0.2);
   CHECK_EQ(bar(1), "W.......");
   CHECK(millis() > 1800 && millis() < 3500);
+}
+
+// The clock and SD lights shown at power-up, as frames.
+static bool sawHardwareLights(uint32_t clockColor, uint32_t cardColor) {
+  for (const std::vector<uint32_t> &f : sim.frames) {
+    bool all = true;
+    for (int bay = 1; bay <= 15; bay++) {
+      int top = BAY_DIN_TOP[bay - 1] ? 0 : PIX_PER_BAR - 1;
+      int step = BAY_DIN_TOP[bay - 1] ? 1 : -1;
+      int base = BAY_CHAIN_POS[bay - 1] * PIX_PER_BAR;
+      all = all && f[base + top + step] == clockColor && f[base + top + 2 * step] == cardColor;
+    }
+    if (all) return true;
+  }
+  return false;
+}
+
+static void testSensorMap() {
+  freshRack();
+  run(1);
+  takeLines();
+  send("P");
+  CHECK_EQ(lastLine(takeLines(), "# map"), "# map,1,6,11,2,7,12,3,8,13,4,9,14,5,10,15");
+
+  // the app thinks channel 0's pod covers row 3 and channel 2's covers row 1,
+  // so a battery in bay 1 (wired to channel 0) shows in bay 3
+  send("P 3 8 13 2 7 12 1 6 11 4 9 14 5 10 15");
+  CHECK_EQ(lastLine(takeLines(), "# map"), "# map,3,8,13,2,7,12,1,6,11,4,9,14,5,10,15");
+  sim.plug(1, 12.2, 3.0);
+  run(60);
+  std::vector<std::string> lines = takeLines();
+  CHECK(sawState(lines, 3, "CHARGING"));
+  CHECK(!sawState(lines, 1, "CHARGING"));
+  CHECK_EQ(bar(1), "W.......");
+  CHECK(bar(3) != "W.......");
+
+  // a map that uses a bay twice is refused
+  send("P 1 1 11 2 7 12 3 8 13 4 9 14 5 10 15");
+  CHECK_EQ(lastLine(takeLines(), "# map"), "# map,3,8,13,2,7,12,1,6,11,4,9,14,5,10,15");
+  send("P 1 2 3");
+  CHECK_EQ(lastLine(takeLines(), "# map"), "# map,3,8,13,2,7,12,1,6,11,4,9,14,5,10,15");
+
+  // kept through a restart, and in the dump
+  boot();
+  CHECK_EQ(lastLine(takeLines(), "# map"), "# map,3,8,13,2,7,12,1,6,11,4,9,14,5,10,15");
+  send("G");
+  CHECK_EQ(lastLine(takeLines(), "# map"), "# map,3,8,13,2,7,12,1,6,11,4,9,14,5,10,15");
+
+  // P 0 goes back to config.h
+  send("P 0");
+  CHECK_EQ(lastLine(takeLines(), "# map"), "# map,1,6,11,2,7,12,3,8,13,4,9,14,5,10,15");
+}
+
+static void testI2cScan() {
+  sim = Sim();
+  sim.bay[6].sensorOk = false;  // bay 7: row 2 column 2, mux channel 1 bank 2
+  boot();
+  takeLines();
+  send("D");
+  std::vector<std::string> lines = takeLines();
+  CHECK_EQ(lastLine(lines, "# i2c,mux"), "# i2c,mux,1");
+  CHECK_EQ(lastLine(lines, "# i2c,main"), "# i2c,main,68");
+  CHECK_EQ(lastLine(lines, "# i2c,ch,0"), "# i2c,ch,0,40,41,44");
+  CHECK_EQ(lastLine(lines, "# i2c,ch,1"), "# i2c,ch,1,40,44");
+  CHECK_EQ(lastLine(lines, "# i2c,ch,2"), "# i2c,ch,2,40,41,44");
+  CHECK_EQ(lastLine(lines, "# i2c,ch,4"), "# i2c,ch,4,40,41,44");
+  CHECK_EQ(lastLine(lines, "# i2c,ch,7"), "# i2c,ch,7");
+  CHECK_EQ(lastLine(lines, "# i2c,end"), "# i2c,end");
+  run(3);
+  CHECK_EQ(bar(9), "W.......");  // the scan leaves the sensors readable
+
+  // no mux: only the main bus
+  sim = Sim();
+  sim.muxOk = false;
+  sim.rtcPresent = false;
+  boot();
+  takeLines();
+  send("D");
+  lines = takeLines();
+  CHECK_EQ(lastLine(lines, "# i2c,mux"), "# i2c,mux,0");
+  CHECK_EQ(lastLine(lines, "# i2c,main"), "# i2c,main");
+  CHECK(countLines(lines, "# i2c,ch") == 0);
+  CHECK_EQ(lastLine(lines, "# i2c,end"), "# i2c,end");
+}
+
+static void testHardwareCheck() {
+  // power-up runs only the quick clock check, nothing saved for the SD card yet
+  sim = Sim();
+  boot();
+  CHECK_EQ(lastLine(takeLines(), "# hw"), "# hw,clock,OK,sd,SKIPPED");
+  CHECK(sim.logRestarts == 0);
+
+  // V runs the full check, shows it on the bars, and saves the SD result
+  sim.recordFrames = true;
+  send("V");
+  CHECK_EQ(lastLine(takeLines(), "# hw"), "# hw,clock,OK,sd,OK");
+  CHECK(sim.logRestarts == 1 && !sim.logCommand);
+  CHECK(sawHardwareLights(0x00FF00, 0x00FF00));
+  boot();
+  CHECK_EQ(lastLine(takeLines(), "# hw"), "# hw,clock,OK,sd,OK");
+  CHECK(sim.logRestarts == 1);
+  send("?");
+  CHECK_EQ(lastLine(takeLines(), "# hw"), "# hw,clock,OK,sd,OK");
+
+  // no TXO wire: the logger still restarts, but nothing comes back
+  sim = Sim();
+  sim.logWired = false;
+  boot();
+  sim.recordFrames = true;
+  send("V");
+  CHECK_EQ(lastLine(takeLines(), "# hw"), "# hw,clock,OK,sd,NO REPLY");
+  CHECK(sim.logRestarts == 1 && !sim.logCommand);
+  CHECK(sawHardwareLights(0x00FF00, 0xFF9600));
+
+  sim = Sim();
+  sim.cardOk = false;
+  sim.rtcPresent = false;
+  boot();
+  CHECK_EQ(lastLine(takeLines(), "# hw"), "# hw,clock,NO ANSWER,sd,SKIPPED");
+  sim.recordFrames = true;
+  send("V");
+  CHECK_EQ(lastLine(takeLines(), "# hw"), "# hw,clock,NO ANSWER,sd,CARD FAILED");
+  CHECK(sawHardwareLights(0xFF0000, 0xFF0000));
+
+  sim = Sim();
+  sim.rtcFrozen = true;
+  boot();
+  send("V");
+  CHECK_EQ(lastLine(takeLines(), "# hw"), "# hw,clock,STOPPED,sd,OK");
+
+  // a clock that lost its time is fine once the app sets it
+  sim = Sim();
+  sim.rtcStopped = true;
+  boot();
+  CHECK_EQ(lastLine(takeLines(), "# hw"), "# hw,clock,LOST TIME,sd,SKIPPED");
+  send("T 2026-11-20 10:00:00");
+  send("?");
+  CHECK_EQ(lastLine(takeLines(), "# hw"), "# hw,clock,OK,sd,SKIPPED");
 }
 
 static void testChargeCycle() {
@@ -236,8 +374,8 @@ static void testChargeCycle() {
   CHECK(s.size() == 18);
   if (s.size() == 18) {
     CHECK_EQ(s[1].substr(0, 13), "2026-11-15T09");
-    CHECK_EQ(s[5], "2");       // charger 2
-    CHECK_EQ(s[6], "1");       // bank 1
+    CHECK_EQ(s[5], "4");       // charger 4, row 4
+    CHECK_EQ(s[6], "1");       // bank 1, column 1
     CHECK_EQ(s[16], "12.20");  // voltage when it was plugged in
   }
 
@@ -320,6 +458,25 @@ static void testSlowRampIsNotTaper() {
   CHECK(bar(5)[0] == 'Y');
 }
 
+// A charger flashes near 19 V for a moment after its battery comes out.
+// That reads as the battery leaving, never as taper.
+static void testRemovalFlash() {
+  freshRack();
+  sim.plug(1, 12.2, 3.0);
+  run(60);
+  CHECK(sawState(takeLines(), 1, "CHARGING"));
+  sim.pull(1);
+  sim.bay[0].flashV = 19.3;
+  sim.bay[0].flashFor = 1.0;
+  run(0.8);
+  CHECK(bar(1).find('O') == std::string::npos);
+  run(5);
+  std::vector<std::string> lines = takeLines();
+  CHECK(!sawState(lines, 1, "TAPER"));
+  CHECK(sawState(lines, 1, "EMPTY"));
+  CHECK_EQ(bar(1), "W.......");
+}
+
 static void testFaults() {
   freshRack();
   sim.plug(9, 12.3, 2.0);
@@ -359,7 +516,7 @@ static void testCommands() {
   takeLines();
 
   send("?");
-  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.2.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.5.0,boot,1,clock,2026-11-15T09:00:0") == 0);
 
   send("T 2027-03-01 08:15:30");
   CHECK_EQ(lastLine(takeLines(), "# time"), "# time set,2027-03-01T08:15:30");
@@ -378,10 +535,10 @@ static void testCommands() {
   CHECK_EQ(lastLine(takeLines(), "# bays"), "# bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,250");
 
   send("B 120");
-  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,120,0,0,0");
+  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,120,22,6,0");
   CHECK(sim.brightness == 120);
   send("B 0");
-  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,5,0,0,0");
+  CHECK_EQ(lastLine(takeLines(), "# set"), "# set,5,22,6,0");
 
   send("C 4 6");
   CHECK_EQ(lastLine(takeLines(), "# marks"), "# marks,0,0,0,6,0,0,0,0,0,0,0,0,0,0,0");
@@ -839,7 +996,7 @@ static void testSettingsSurviveReboot() {
   CHECK_EQ(lastLine(lines, "# bays"), "# bays,11,12,0,0,0,0,0,0,0,0,0,0,0,0,0");
   CHECK_EQ(lastLine(lines, "# order").substr(0, 10), "# order,1,");
   CHECK_EQ(lastLine(lines, "# marks"), "# marks,0,0,0,0,0,0,0,0,8,0,0,0,0,0,0");
-  CHECK_EQ(lastLine(lines, "# set"), "# set,200,0,0,0");
+  CHECK_EQ(lastLine(lines, "# set"), "# set,200,22,6,0");
   CHECK(sim.brightness == 200);
   run(15);
   send("G");
@@ -1032,7 +1189,7 @@ static void testTornConfigWrite() {
   };
   std::string oldWant = read();
   tornWrites("config", [] { send("O 5,4,3,1u"); }, read, {oldWant},
-             "# bays,0,0,7,0,0,0,0,0,0,0,0,0,0,0,0 # order,0,0,5,4,3,1u # set,99,0,0,0");
+             "# bays,0,0,7,0,0,0,0,0,0,0,0,0,0,0,0 # order,0,0,5,4,3,1u # set,99,22,6,0");
 }
 
 static void testTornSessionWrite() {
@@ -1153,6 +1310,10 @@ int main(int argc, char **argv) {
     {"not charging and already full", testNotCharging},
     {"slow ramp is not taper", testSlowRampIsNotTaper},
     {"sensor faults", testFaults},
+    {"clock and SD check", testHardwareCheck},
+    {"I2C scan", testI2cScan},
+    {"sensor to bay map", testSensorMap},
+    {"charger flash on removal", testRemovalFlash},
     {"bar direction", testBarDirection},
     {"commands", testCommands},
     {"serial holds LED frames", testSerialHoldsFrames},

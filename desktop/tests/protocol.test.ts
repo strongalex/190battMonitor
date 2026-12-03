@@ -23,17 +23,25 @@ describe('parseLine against real firmware output', () => {
     expect(taper).toEqual({
       kind: 'reading',
       r: {
-        tag: 'E', time: '2026-11-15T09:14:48', boot: 1, upS: 888, bay: 2, charger: 1, bank: 2, state: 'TAPER',
+        tag: 'E', time: '2026-11-15T09:14:48', boot: 1, upS: 888, bay: 2, charger: 2, bank: 1, state: 'TAPER',
         volts: 14.4, amps: 4, pct: 75, ah: 1.199, chargeMin: 14, fullMin: 0, batt: 12, q: 'Q', v0: 12.2, ir: 20,
       },
     });
   });
 
+  it('reads the power-up check', () => {
+    expect(kinds('hw')[0]).toEqual({ kind: 'hw', clock: 'OK', sd: 'SKIPPED' });
+  });
+
+  it('reads the sensor map the firmware sends', () => {
+    expect(kinds('map')[0]).toEqual({ kind: 'map', bays: [1, 6, 11, 2, 7, 12, 3, 8, 13, 4, 9, 14, 5, 10, 15] });
+  });
+
   it('reads status, config, and replies', () => {
-    expect(kinds('status')[0]).toEqual({ kind: 'status', fw: '2.2.0', boot: 1, clock: '2026-11-15T09:00:01', sess: 0 });
+    expect(kinds('status')[0]).toEqual({ kind: 'status', fw: '2.5.0', boot: 1, clock: '2026-11-15T09:00:01', sess: 0 });
     expect(kinds('bays').at(-1)).toMatchObject({ ids: [11, 12, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
     expect(kinds('marks').at(-1)).toMatchObject({ marks: [0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
-    expect(kinds('set').at(-1)).toEqual({ kind: 'set', brightness: 80, quietFrom: 0, quietTo: 0, quietNow: false });
+    expect(kinds('set').at(-1)).toEqual({ kind: 'set', brightness: 80, quietFrom: 22, quietTo: 6, quietNow: false });
     expect(kinds('identify')).toEqual([{ kind: 'identify', bay: 4 }]);
     expect(kinds('timeSet')).toEqual([{ kind: 'timeSet', clock: '2026-11-15T12:00:00' }]);
     expect(kinds('liveOn')).toHaveLength(1);
@@ -95,6 +103,27 @@ describe('parseLine on bad input', () => {
   it('still reads the 14 field lines from firmware 1.x', () => {
     const m = parseLine('S,2026-01-02T03:04:05,3,120,7,3,1,CHARGING,13.50,4.90,40,0.500,6,0');
     expect(m).toMatchObject({ kind: 'reading', r: { bay: 7, batt: 0, q: '-', v0: 0 } });
+  });
+
+  it('reads the power-up check', () => {
+    expect(parseLine('# hw,clock,NO ANSWER,sd,NO REPLY')).toEqual({ kind: 'hw', clock: 'NO ANSWER', sd: 'NO REPLY' });
+    expect(parseLine('# sd restart \x1a\x1a\x1areset\r')).toEqual({ kind: 'sdRestart' });
+  });
+
+  it('reads the sensor map', () => {
+    expect(parseLine('# map,13,14,15,4,5,6,7,8,9,10,11,12,1,2,3')).toMatchObject({ bays: [13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3] });
+    expect(parseLine('# map,1,2,3')).toBeNull();
+    expect(cmd.map([13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3])).toBe('P 13 14 15 4 5 6 7 8 9 10 11 12 1 2 3');
+  });
+
+  it('reads an I2C scan', () => {
+    expect(parseLine('# i2c,mux,1')).toEqual({ kind: 'i2c', part: 'mux', ok: true });
+    expect(parseLine('# i2c,main,68')).toEqual({ kind: 'i2c', part: 'main', addrs: [0x68] });
+    expect(parseLine('# i2c,main')).toEqual({ kind: 'i2c', part: 'main', addrs: [] });
+    expect(parseLine('# i2c,ch,2,41,44')).toEqual({ kind: 'i2c', part: 'ch', ch: 2, addrs: [0x41, 0x44] });
+    expect(parseLine('# i2c,ch,7')).toEqual({ kind: 'i2c', part: 'ch', ch: 7, addrs: [] });
+    expect(parseLine('# i2c,end')).toEqual({ kind: 'i2c', part: 'end' });
+    expect(parseLine('# i2c,ch,2,4G')).toBeNull();
   });
 
   it('reads a blank clock', () => {

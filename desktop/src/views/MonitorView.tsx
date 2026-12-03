@@ -3,11 +3,154 @@ import { EventCard, KeysCard } from '../components/EventSetup';
 import { formatWhen, LedBar, Switch } from '../components/ui';
 import { BarInput, Pixel } from '../lib/lights';
 import { MARK_COLORS } from '../lib/protocol';
-import { pit, PitState } from '../lib/pit';
+import { localNow, moveSensor, pit, PitState } from '../lib/pit';
 import { eventFor, planStore, usePlan } from '../lib/planStore';
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const hourLabel = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' });
+
+// what the monitor's power-up check found
+const CLOCK_HW: Record<string, string> = {
+  OK: 'Working',
+  'NO ANSWER': 'Not answering. Check its wires.',
+  'LOST TIME': 'Lost its time. Check the coin cell.',
+  STOPPED: 'Not ticking. Check the coin cell.',
+};
+const SD_HW: Record<string, string> = {
+  OK: 'Card ready',
+  'CARD FAILED': 'Card failed. Reseat it or format it FAT32.',
+  'NO REPLY': 'No reply. Wire OpenLog TXO to D4 to check it.',
+  OFF: 'Not checked',
+  SKIPPED: 'Not checked yet',
+};
+
+// what usually answers at each address in this build
+const I2C_NAMES: Record<number, string> = {
+  0x40: 'Bank 1 sensor',
+  0x41: 'Bank 2 sensor',
+  0x44: 'Bank 3 sensor',
+  0x57: 'Clock module memory',
+  0x68: 'Clock',
+};
+const SENSOR_ADDRS = [0x40, 0x41, 0x44];
+const hexAddr = (a: number) => '0x' + a.toString(16).toUpperCase().padStart(2, '0');
+
+function I2cRow({ label, addrs, expect }: { label: string; addrs: number[]; expect?: number[] }) {
+  const missing = (expect ?? []).filter((a) => !addrs.includes(a));
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', gap: 10, padding: '6px 0', borderTop: '1px solid var(--line)' }}>
+      <div className="k">{label}</div>
+      <div className="row" style={{ gap: 6 }}>
+        {addrs.map((a) => <span key={a} className="chip" title={I2C_NAMES[a] ?? 'Unknown device'}>{hexAddr(a)} {I2C_NAMES[a] ?? 'unknown'}</span>)}
+        {missing.map((a) => <span key={a} className="chip" style={{ color: 'var(--bad)' }}>{hexAddr(a)} missing</span>)}
+        {!addrs.length && !missing.length && <span className="faint">Nothing</span>}
+      </div>
+    </div>
+  );
+}
+
+// each pod covers a row of the rack, bank 1 in column 1 to bank 3 in column 3
+const POD_BAYS = [1, 2, 3, 4, 5].map((r) => [r, r + 5, r + 10]);
+
+// Which bays each mux channel's three sensors feed. Picking a bay that
+// another sensor feeds swaps the two.
+function SensorMapCard({ state }: { state: PitState }) {
+  const on = state.conn === 'on';
+  const map = state.map;
+  const scan = state.i2c?.done && state.i2c.mux ? state.i2c : null;
+  const pick = (n: number, bay: number) => { if (map) void pit.setMap(moveSensor(map, n, bay)); };
+  const pickPod = (ch: number, g: number) => {
+    if (!map) return;
+    let next = map;
+    POD_BAYS[g].forEach((bay, k) => { next = moveSensor(next, ch * 3 + k, bay); });
+    void pit.setMap(next);
+  };
+  return (
+    <div className="card pad">
+      <h2>Sensor map <small>which bays each mux channel feeds</small></h2>
+      {!map ? (
+        <div className="muted">{on ? 'This monitor needs firmware 2.4 or later to change the map from here.' : 'Connect the monitor to see its map.'}</div>
+      ) : (
+        <>
+          <div style={{ fontSize: 13 }}>
+            {[0, 1, 2, 3, 4].map((ch) => {
+              const bays = [0, 1, 2].map((k) => map[ch * 3 + k]);
+              const g = POD_BAYS.findIndex((pod) => pod.every((b, k) => b === bays[k]));
+              return (
+                <div key={ch} style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: 10, padding: '8px 0', borderTop: '1px solid var(--line)', alignItems: 'center' }}>
+                  <div>
+                    <div style={{ fontWeight: 600 }}>Channel {ch}</div>
+                    <div className="faint" style={{ fontSize: 11 }}>SD{ch} and SC{ch}</div>
+                  </div>
+                  <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <label className="field" style={{ minWidth: 120 }}>
+                      <span>Feeds</span>
+                      <select className="select" value={g} disabled={!on} onChange={(e) => pickPod(ch, parseInt(e.target.value, 10))}>
+                        {g < 0 && <option value={-1}>Mixed bays</option>}
+                        {POD_BAYS.map((pod, i) => <option key={i} value={i}>Row {i + 1}, bays {pod.join(', ')}</option>)}
+                      </select>
+                    </label>
+                    {[0, 1, 2].map((k) => {
+                      const addr = [0x40, 0x41, 0x44][k];
+                      const found = scan ? (scan.ch[ch] ?? []).includes(addr) : null;
+                      return (
+                        <label key={k} className="field" style={{ minWidth: 92 }}>
+                          <span>
+                            {found !== null && <span className={`dot ${found ? 'tone-ready' : 'tone-bad'}`} title={found ? 'Found in the last scan' : 'Not found in the last scan'} style={{ marginRight: 5 }} />}
+                            Bank {k + 1}, 0x{addr.toString(16).toUpperCase()}
+                          </span>
+                          <select className="select" value={bays[k]} disabled={!on} onChange={(e) => pick(ch * 3 + k, parseInt(e.target.value, 10))}>
+                            {Array.from({ length: 15 }, (_, b) => <option key={b} value={b + 1}>Bay {b + 1}</option>)}
+                          </select>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="row" style={{ marginTop: 10 }}>
+            <button type="button" className="btn" disabled={!on} onClick={() => void pit.resetMap()}>Back to the map in config.h</button>
+          </div>
+          <div className="faint" style={{ fontSize: 11, marginTop: 8 }}>The monitor keeps this map through restarts. Picking a bay another sensor feeds swaps the two. Run the I2C scan to see which sensors answer.</div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function I2cCard({ state }: { state: PitState }) {
+  const on = state.conn === 'on';
+  const [scanning, setScanning] = useState(false);
+  const scan = state.i2c;
+  return (
+    <div className="card pad">
+      <h2>I2C devices <small>every chip the Nano can reach</small></h2>
+      <div className="row">
+        <button type="button" className="btn" disabled={!on || scanning}
+          onClick={() => { setScanning(true); void pit.scanI2c().finally(() => setScanning(false)); }}>
+          {scanning ? 'Scanning…' : 'Scan the I2C bus'}
+        </button>
+      </div>
+      {scan && (
+        <div style={{ marginTop: 10, fontSize: 13 }}>
+          <I2cRow label="Main bus" addrs={scan.main} />
+          <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', gap: 10, padding: '6px 0', borderTop: '1px solid var(--line)' }}>
+            <div className="k">Mux at 0x70</div>
+            <div style={{ color: scan.mux ? undefined : 'var(--bad)' }}>{scan.mux ? 'Answers' : 'Not answering. No sensor behind it can be reached.'}</div>
+          </div>
+          {scan.mux && Array.from({ length: 8 }, (_, ch) => {
+            const addrs = scan.ch[ch] ?? [];
+            if (ch >= 5 && !addrs.length) return null;
+            return <I2cRow key={ch} label={ch < 5 ? `Channel ${ch}, charger ${ch + 1}` : `Channel ${ch}`} addrs={addrs} expect={ch < 5 ? SENSOR_ADDRS : undefined} />;
+          })}
+          {!scan.done && <div className="faint" style={{ marginTop: 6 }}>Still scanning…</div>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function EventSection() {
   const plan = usePlan();
@@ -129,13 +272,17 @@ export function MonitorView({ state }: { state: PitState }) {
   const [command, setCommand] = useState('');
   const consoleRef = useRef<HTMLDivElement>(null);
 
+  const [checking, setChecking] = useState(false);
   useEffect(() => setBrightness(state.brightness), [state.brightness]);
   useEffect(() => {
     const el = consoleRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [state.log.length]);
 
-  const clockSkew = state.status?.clock ? Math.round((new Date(state.status.clock).getTime() - Date.now()) / 1000) : null;
+  // the monitor's clock, carried forward from when it was read
+  const st = state.status;
+  const clockSkew = st?.clock ? Math.round((new Date(st.clock).getTime() - st.clockAt) / 1000) : null;
+  const clockNow = st?.clock ? localNow(new Date(new Date(st.clock).getTime() + Date.now() - st.clockAt)) : null;
 
   return (
     <>
@@ -159,19 +306,33 @@ export function MonitorView({ state }: { state: PitState }) {
                 <div style={{ gridColumn: '1 / -1' }}>
                   <div className="k">Its clock</div>
                   <div className="v" style={{ fontSize: 13 }}>
-                    {state.status.clock ? formatWhen(state.status.clock) : 'Not set'}
+                    {clockNow ? formatWhen(clockNow) : 'Not set'}
                     {!state.demo && clockSkew !== null && Math.abs(clockSkew) > 20 && <small> off by {Math.abs(clockSkew)} s</small>}
                   </div>
                 </div>
+                {state.hw && (
+                  <>
+                    <div><div className="k">Clock chip</div><div className="v" style={{ fontSize: 13 }}>{CLOCK_HW[state.hw.clock] ?? state.hw.clock}</div></div>
+                    <div><div className="k">SD card</div><div className="v" style={{ fontSize: 13 }}>{SD_HW[state.hw.sd] ?? state.hw.sd}</div></div>
+                  </>
+                )}
               </div>
             ) : (
               <div className="muted">{state.conn === 'connecting' ? 'Connecting…' : 'Not connected. Plug the monitor into this computer with a USB cable, then press Connect in the sidebar.'}</div>
             )}
             <div className="row" style={{ marginTop: 12 }}>
               <button type="button" className="btn" disabled={!on || state.demo} onClick={() => void pit.setClock()}>Set its clock from this computer</button>
+              <button type="button" className="btn" disabled={!on || state.demo || checking}
+                onClick={() => { setChecking(true); void pit.checkHardware().finally(() => setChecking(false)); }}>
+                {checking ? 'Checking…' : 'Check the clock and SD card'}
+              </button>
             </div>
             <div className="faint" style={{ fontSize: 11, marginTop: 8 }}>The clock is set for you each time the app connects.</div>
           </div>
+
+          <I2cCard state={state} />
+
+          <SensorMapCard state={state} />
 
           <div className="card pad">
             <h2>Lights</h2>

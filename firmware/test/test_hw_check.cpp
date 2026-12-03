@@ -81,7 +81,9 @@ static void testAllGood() {
   CHECK(has("bay 1 13.20 V"));    // the simulated charger holds a full battery at 13.2 V
   CHECK(has("bay 2 0.01 V 0.00 A (no battery)"));
   CHECK(has("checking it ticks in the next report"));
+  CHECK(has("sd card ready"));
   CHECK(has("ALL GOOD"));
+  CHECK(sim.logRestarts == 1 && !sim.logCommand);
   sim.out.clear();
   run(5200);                      // the next report has two clock readings
   CHECK(has(", ticking"));
@@ -89,6 +91,10 @@ static void testAllGood() {
   const uint32_t *f = statusOn();
   CHECK(px(f, 1, 7) == 0x00FF00);  // power, green
   CHECK(px(f, 15, 7) == 0x00FF00);
+  CHECK(px(f, 1, 6) == 0x00FF00);  // clock
+  CHECK(px(f, 15, 6) == 0x00FF00);
+  CHECK(px(f, 1, 5) == 0x00FF00);  // SD card
+  CHECK(px(f, 15, 5) == 0x00FF00);
   CHECK(px(f, 1, 0) == 0x00FF00);  // sensor with a battery
   CHECK(px(f, 9, 0) == 0x00FF00);
   CHECK(px(f, 2, 0) == 0x002800);  // sensor, no battery
@@ -129,11 +135,12 @@ static void testMissingParts() {
   CHECK(px(statusOn(), 6, 0) == 0xFF00FF);
 
   fresh();
-  sim.bay[6].sensorOk = false;   // bay 7: charger 3, bank 1
-  sim.bay[13].sensorOk = false;  // bay 14: charger 5, bank 2
+  sim.bay[6].sensorOk = false;   // bay 7: charger 2, bank 2
+  sim.bay[13].sensorOk = false;  // bay 14: charger 4, bank 3
   boot();
-  CHECK(has("charger 3:  bay 7 MISSING (0x40)"));
-  CHECK(has("bay 14 MISSING (0x41)"));
+  CHECK(has("charger 2:  bay 2 "));
+  CHECK(has("bay 7 MISSING (0x41)"));
+  CHECK(has("bay 14 MISSING (0x44)"));
   CHECK(has("13 of 15 sensors answering"));
   const uint32_t *f = statusOn();
   CHECK(px(f, 7, 0) == 0xFF0000);
@@ -143,6 +150,7 @@ static void testMissingParts() {
   sim.rtcPresent = false;
   boot();
   CHECK(has("clock NOT ANSWERING at 0x68"));
+  CHECK(px(statusOn(), 3, 6) == 0xFF0000);
 
   fresh();
   sim.rtcFrozen = true;
@@ -159,6 +167,43 @@ static void testMissingParts() {
   run(5200);
   CHECK(has("lost time at some point"));
   CHECK(!has("ALL GOOD"));
+  CHECK(px(statusOn(), 3, 6) == 0xFF9600);
+}
+
+static void testSd() {
+  fresh();
+  sim.logWired = false;  // no TXO wire, so nothing comes back
+  boot();
+  CHECK(has("sd no reply. Wire OpenLog TXO to D4"));
+  CHECK(sim.logRestarts == 1 && !sim.logCommand);  // restarted anyway
+  CHECK(px(statusOn(), 2, 5) == 0xFF9600);
+  sim.out.clear();
+  run(5200);
+  CHECK(has("ALL GOOD"));         // no reply is not a failure
+
+  fresh();
+  sim.cardOk = false;
+  boot();
+  CHECK(has("sd CARD FAILED"));
+  CHECK(has("SEE ABOVE"));
+  CHECK(px(statusOn(), 2, 5) == 0xFF0000);
+
+  fresh();
+  sim.logPresent = false;
+  boot();
+  CHECK(has("sd no reply"));
+
+  // s checks again, then reports
+  fresh();
+  boot();
+  sim.cardOk = false;
+  sim.out.clear();
+  sim.in.push_back('s');
+  sim.in.push_back('\n');
+  run(10);
+  CHECK(sim.logRestarts == 2 && !sim.logCommand);
+  CHECK(has("sd CARD FAILED"));
+  CHECK(!has("check lights"));
 }
 
 static void testLightTest() {
@@ -222,6 +267,7 @@ int main(int argc, char **argv) {
     {"hardware check: power verdicts", testPowerVerdicts},
     {"hardware check: missing parts", testMissingParts},
     {"hardware check: light test", testLightTest},
+    {"hardware check: SD logger", testSd},
     {"hardware check: reads only", testReadsOnly},
   };
   for (auto &t : tests) {

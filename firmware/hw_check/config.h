@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "2.2.0"
+#define FW_VERSION "2.5.0"
 
 // ---------- layout ----------
 const uint8_t NUM_CHARGERS = 5;
@@ -13,14 +13,16 @@ const uint8_t PIX_PER_BAR = 8;
 // Bays are numbered 1 to 15, top to bottom, left column first.
 //   col 1 = bays 1-5, col 2 = bays 6-10, col 3 = bays 11-15
 
-// Which bay each sensor feeds. Index = charger * 3 + bank, zero based.
-// Edit after tracing each charger lead to its bay.
+// Which bay each sensor feeds. Index = mux channel * 3 + bank, zero based.
+// Each pod covers one row of the rack, bank 1 in column 1 to bank 3 in
+// column 3. This is the starting map. The app can change it, and the
+// monitor keeps the app's map in EEPROM.
 const uint8_t SENSOR_BAY[NUM_SLOTS] = {
-  1, 2, 3,      // charger 1 (mux ch 0)
-  4, 5, 6,      // charger 2 (mux ch 1)
-  7, 8, 9,      // charger 3 (mux ch 2)
-  10, 11, 12,   // charger 4 (mux ch 3)
-  13, 14, 15    // charger 5 (mux ch 4)
+  1, 6, 11,     // charger 1 (mux ch 0), row 1
+  2, 7, 12,     // charger 2 (mux ch 1), row 2
+  3, 8, 13,     // charger 3 (mux ch 2), row 3
+  4, 9, 14,     // charger 4 (mux ch 3), row 4
+  5, 10, 15     // charger 5 (mux ch 4), row 5
 };
 
 // Position of each bay's lightbar in the LED data chain. Index = bay - 1.
@@ -42,9 +44,17 @@ const uint8_t BAY_DIN_TOP[NUM_SLOTS] = {
 const uint8_t LED_PIN = 6;
 const uint8_t BRIGHTNESS_DEFAULT = 60;  // the pit PC app can change it, 5 to 255
 const uint8_t MUX_ADDR = 0x70;
+// false reads charger 1's sensors straight off the Nano, for bench testing without a mux
+const bool USE_MUX = false;
 const uint8_t RTC_ADDR = 0x68;
 const uint8_t INA_ADDR[BANKS_PER_CHARGER] = {0x40, 0x41, 0x44};
 const uint32_t SERIAL_BAUD = 57600;  // must match config.txt on the SD card
+const uint8_t LOG_RX_PIN = 4;        // OpenLog TXO, optional, for the SD check
+
+// ---------- clock and SD check (V command, or the app's button) ----------
+// The SD part needs the OpenLog TXO wire. Without it, it reports NO REPLY.
+const bool SD_CHECK = true;
+const uint16_t HW_SHOW_MS = 3000;  // ms the clock and SD lights show after a check
 
 // ---------- charge thresholds ----------
 const float V_PRESENT = 2.0;    // V, below this the bay is empty
@@ -57,6 +67,7 @@ const float I_BULK = 4.0;       // A, above this the charger is in bulk
 const float I_COUNT_MIN = 0.03; // A, ignore sensor noise in the Ah count
 const float FILTER_ALPHA = 0.2;
 const float V_SNAP = 1.0;       // V, a jump this big skips the filter
+const float V_MAX = 17.5;       // V, above anything a battery reads (repair mode is 16.5), so the bay is empty
 const uint8_t PCT_TAPER = 75;   // percent where the bar switches from meter to taper
 
 // ---------- colors, 0xRRGGBB ----------
@@ -105,6 +116,8 @@ const uint16_t ALERT_STEP_MS = 110;       // speed of the match alert comet
 const uint16_t ALERT_MAX_S = 3600;        // longest match alert the app can ask for
 const uint32_t QUIET_IDLE_S = 10800;      // dim after 3 h with nothing charging or changing, 0 = never
 const uint8_t QUIET_DIV = 6;              // quiet brightness is the normal one divided by this
+const uint8_t QUIET_FROM_DEFAULT = 22;    // quiet hours on a fresh board, by the clock
+const uint8_t QUIET_TO_DEFAULT = 6;       // set both the same to start with them off
 const bool STARTUP_ANIMATION = true;
 
 const uint32_t LOG_CHARGING_MS = 30000;   // S lines for charging bays

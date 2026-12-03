@@ -7,6 +7,9 @@
 #include <EEPROM.h>
 #include <Adafruit_NeoPixel.h>
 #include "config.h"
+#ifdef __AVR__
+#include <util/delay.h>
+#endif
 
 // INA260 registers
 const uint8_t REG_CONFIG = 0x00;
@@ -17,6 +20,7 @@ const uint16_t INA_MFG_ID = 0x5449;
 const uint16_t INA_CONFIG = 0x6727;  // 64 averages, 1.1 ms, continuous
 const float LSB = 0.00125;           // V and A per count
 const uint8_t RTC_REG_BEAT = 0x07;   // DS3231 alarm 1, used as memory
+const uint8_t RTC_REG_SD = 0x0B;     // DS3231 alarm 2, keeps the last SD result
 
 enum State : uint8_t { EMPTY, CHARGING, FULL, IDLE, FAULT };
 
@@ -103,9 +107,13 @@ const int EE_ADDR_BOOT = 2;
 const int EE_ADDR_CFG = 4;
 const int EE_ADDR_CP = EE_ADDR_CFG + 2 * (sizeof(Config) + 3);
 const int EE_ADDR_SESS = EE_ADDR_CP + 2 * (sizeof(Checkpoint) + 3);
+const int EE_ADDR_MAP = EE_ADDR_SESS + SESSION_SLOTS * sizeof(Session);
+static_assert(EE_ADDR_MAP + 2 * (NUM_SLOTS + 3) <= 1024, "EEPROM is full");
 
 Slot slots[NUM_SLOTS];
 Config cfg;
+uint8_t sensorBay[NUM_SLOTS];  // bay each sensor feeds, set from the app (P)
+uint8_t mapSeq = 0;
 Adafruit_NeoPixel strip(NUM_SLOTS * PIX_PER_BAR, LED_PIN, NEO_GRB + NEO_KHZ800);
 
 Clock clk;
@@ -167,7 +175,7 @@ bool coldBoot() {
   return resetFlags == 0 || (resetFlags & (_BV(PORF) | _BV(BORF)));
 }
 #else
-bool coldBoot() { return true; }
+bool coldBoot();  // the test rig decides
 #endif
 
 // ---------- I2C ----------
@@ -194,6 +202,72 @@ bool writeReg16(uint8_t addr, uint8_t reg, uint16_t val) {
   Wire.write((uint8_t)(val >> 8));
   Wire.write((uint8_t)(val & 0xFF));
   return Wire.endTransmission() == 0;
+}
+
+bool i2cPresent(uint8_t addr) {
+  Wire.beginTransmission(addr);
+  return Wire.endTransmission() == 0;
+}
+
+void printHex2(uint8_t v) {
+  const char digits[] = "0123456789ABCDEF";
+  Serial.print(digits[v >> 4]);
+  Serial.print(digits[v & 0x0F]);
+}
+
+// D: lists every address that answers. The main bus first, with every mux
+// channel off, then what each channel adds. Addresses are in hex.
+// # i2c,mux,1  # i2c,main,68  # i2c,ch,0,40,41,44 ... # i2c,end
+void scanI2c() {
+  uint8_t seen[16];  // one bit per address found on the main bus
+  memset(seen, 0, sizeof(seen));
+  bool mux = i2cPresent(MUX_ADDR);
+  if (mux) {
+    Wire.beginTransmission(MUX_ADDR);
+    Wire.write((uint8_t)0);
+    Wire.endTransmission();
+  }
+  Serial.print(F("# i2c,mux,"));
+  Serial.println(mux ? 1 : 0);
+  Serial.print(F("# i2c,main"));
+  for (uint8_t a = 1; a < 127; a++) {
+    if (a == MUX_ADDR || !i2cPresent(a)) continue;
+    seen[a >> 3] |= 1 << (a & 7);
+    Serial.print(',');
+    printHex2(a);
+  }
+  Serial.println();
+  for (uint8_t ch = 0; mux && ch < 8; ch++) {
+    Wire.beginTransmission(MUX_ADDR);
+    Wire.write((uint8_t)(1 << ch));
+    Wire.endTransmission();
+    Serial.print(F("# i2c,ch,"));
+    Serial.print(ch);
+    for (uint8_t a = 1; a < 127; a++) {
+      if (a == MUX_ADDR || (seen[a >> 3] & (1 << (a & 7))) || !i2cPresent(a)) continue;
+      Serial.print(',');
+      printHex2(a);
+    }
+    Serial.println();
+  }
+  if (mux) {
+    Wire.beginTransmission(MUX_ADDR);
+    Wire.write((uint8_t)0);
+    Wire.endTransmission();
+  }
+  Serial.println(F("# i2c,end"));
+}
+
+// every bay used exactly once
+bool validMap(const uint8_t *m) {
+  uint16_t seen = 0;
+  for (uint8_t n = 0; n < NUM_SLOTS; n++) {
+    if (m[n] < 1 || m[n] > NUM_SLOTS) return false;
+    uint16_t bit = (uint16_t)1 << (m[n] - 1);
+    if (seen & bit) return false;
+    seen |= bit;
+  }
+  return true;
 }
 
 // mux channel must already be selected
@@ -346,7 +420,7 @@ void findNext() {
   uint8_t best = 255, bestFull = 255;
   uint8_t first = 0, firstFull = 0;
   for (uint8_t n = 0; n < NUM_SLOTS; n++) {
-    uint8_t bay = SENSOR_BAY[n] - 1;
+    uint8_t bay = sensorBay[n] - 1;
     uint8_t r = cfg.rank[bay];
     uint8_t st = slots[n].state;
     if (!r || (cfg.used & bayBit(bay)) || st == EMPTY || st == FAULT || isBackup(bay)) continue;
@@ -384,7 +458,7 @@ void serviceGrace(uint32_t dt) {
     s.outS = (uint8_t)min((uint32_t)s.outS + dt, 255UL);
     if (s.outS < USED_GRACE_S) continue;
     s.flags &= ~F_LEFT;
-    markUsed(SENSOR_BAY[n] - 1);
+    markUsed(sensorBay[n] - 1);
   }
 }
 
@@ -445,7 +519,7 @@ void setState(uint8_t n, uint8_t st) {
   s.stateS = 0;
   lastActivity = epoch;
 
-  uint8_t bay = SENSOR_BAY[n] - 1;
+  uint8_t bay = sensorBay[n] - 1;
   bool wasUsed = cfg.used & bayBit(bay);
   s.flags &= ~F_LEFT;  // back before the grace period ran out
   if (st == EMPTY) {
@@ -499,6 +573,12 @@ void sampleSlot(uint8_t n, uint8_t addr, bool retry) {
   float v = rawV * LSB;
   float i = fabs((int16_t)rawI * LSB);
 
+  // a charger flashes far above any battery as its battery comes out
+  if (v > V_MAX) {
+    v = 0;
+    i = 0;
+  }
+
   // a battery going in or out is a step, not noise
   if (!(s.flags & F_SEEDED) || fabs(v - s.v) > V_SNAP) {
     s.v = v;
@@ -550,7 +630,7 @@ void sampleSlot(uint8_t n, uint8_t addr, bool retry) {
 
 void sampleAll(bool retry) {
   for (uint8_t c = 0; c < NUM_CHARGERS; c++) {
-    bool muxOk = selectMux(c);
+    bool muxOk = USE_MUX ? selectMux(c) : (c == 0);
     for (uint8_t k = 0; k < BANKS_PER_CHARGER; k++) {
       uint8_t n = c * BANKS_PER_CHARGER + k;
       if (muxOk) sampleSlot(n, INA_ADDR[k], retry);
@@ -733,6 +813,16 @@ void printOrder() {
 }
 
 // what: 1 = battery ids, 2 = match order, 4 = manual marks, 8 = settings, 16 = cart backups
+// # map,1,2,3,...  the bay each sensor feeds, mux channel 0 bank 1 first
+void printMap() {
+  Serial.print(F("# map"));
+  for (uint8_t n = 0; n < NUM_SLOTS; n++) {
+    Serial.print(',');
+    Serial.print(sensorBay[n]);
+  }
+  Serial.println();
+}
+
 void printConfig(uint8_t what) {
   if (what & 16) {
     Serial.print(F("# backups,"));
@@ -790,7 +880,7 @@ void endSession(uint8_t n) {
   Slot &s = slots[n];
   if (!(s.flags & F_FULLED) && s.chargeSec < 60) return;  // it was barely here
 
-  uint8_t bay = SENSOR_BAY[n];
+  uint8_t bay = sensorBay[n];
   Session r;
   r.seq = ++sessSeq;
   r.end = rtcOk ? epoch : 0;
@@ -814,7 +904,7 @@ void endSession(uint8_t n) {
 // tag: E = state change, S = periodic sample, L = live view
 void emitLine(char tag, uint8_t n) {
   Slot &s = slots[n];
-  uint8_t bay = SENSOR_BAY[n];
+  uint8_t bay = sensorBay[n];
   Serial.print(tag);
   comma();
   printTime();
@@ -967,7 +1057,7 @@ uint32_t markColor(const Slot &s, uint8_t bay, uint32_t now) {
 
 void drawSlot(uint8_t n, uint32_t now) {
   Slot &s = slots[n];
-  uint8_t bay = SENSOR_BAY[n] - 1;
+  uint8_t bay = sensorBay[n] - 1;
   bool blinkOn = (now / 500) % 2;
 
   fillBar(bay, PIX_PER_BAR, 0);
@@ -1099,6 +1189,140 @@ void winAnimation() {
   strip.show();
 }
 
+// ---------- power-up check of the clock and SD logger ----------
+const uint8_t HC_OK = 0, HC_NO_ANSWER = 1, HC_LOST = 2, HC_STOPPED = 3;
+const uint8_t HS_OK = 0, HS_FAILED = 1, HS_NO_REPLY = 2, HS_OFF = 3, HS_SKIPPED = 4;
+const uint8_t SD_TAG = 0xA0;  // marks a saved SD result in RTC_REG_SD
+const char LOG_ESCAPE = 26;  // ctrl-Z, three in a row, as in sdcard/config.txt
+uint8_t hwClock = HC_NO_ANSWER;
+uint8_t hwSd = HS_OFF;
+
+#ifdef __AVR__
+// One byte from OpenLog TXO, read by polling. It only runs at power-up, so
+// it needs no buffer. Returns -1 if no byte starts within ms.
+int logRead(uint16_t ms) {
+  volatile uint8_t *in = portInputRegister(digitalPinToPort(LOG_RX_PIN));
+  uint8_t mask = digitalPinToBitMask(LOG_RX_PIN);
+  uint32_t start = millis();
+  while (*in & mask) {
+    if (millis() - start >= ms) return -1;
+  }
+  uint8_t b = 0;
+  noInterrupts();
+  _delay_us(1.5e6 / SERIAL_BAUD - 2.5);  // middle of the first data bit
+  for (uint8_t k = 0; k < 8; k++) {
+    b >>= 1;
+    if (*in & mask) b |= 0x80;
+    _delay_us(1e6 / SERIAL_BAUD - 1.0);  // less the loop's own time
+  }
+  interrupts();
+  return b;
+}
+#else
+int logRead(uint16_t ms);  // the test rig plays the logger
+#endif
+
+// OpenLog gets its escape, then reset. Restarting, it prints 1, then 2 once
+// the card opens, then < when ready. The reset always goes out, so the
+// logger never stays in command mode.
+uint8_t checkSd() {
+  if (millis() < 2000) delay(2000 - millis());  // let OpenLog finish starting
+  Serial.print(F("# sd restart "));
+  // OpenLog only spots an escape at the start of a read, so let it catch up first
+  Serial.flush();
+  delay(100);
+  for (uint8_t k = 0; k < 3; k++) Serial.print(LOG_ESCAPE);
+  Serial.flush();
+  bool prompt = false;
+  uint32_t until = millis() + 1500;
+  while (!prompt && (int32_t)(until - millis()) > 0) prompt = logRead(until - millis()) == '>';
+  Serial.print(F("reset\r"));
+  Serial.flush();
+  uint8_t result = HS_NO_REPLY;
+  if (prompt) {
+    int prev = -1;
+    until = millis() + 6000;
+    while ((int32_t)(until - millis()) > 0) {
+      int c = logRead(prev == '1' ? 1500 : 4000);
+      if (c < 0) break;
+      if (c == '1') result = HS_FAILED;
+      if (prev == '1' && c == '2') {
+        result = HS_OK;
+        break;
+      }
+      prev = c;
+    }
+    if (result == HS_OK) {
+      while (logRead(1000) > 0 && (int32_t)(until - millis()) > 0) {}  // through the <
+    }
+  } else {
+    delay(2000);  // nothing heard, so give the logger time to restart
+  }
+  Serial.println();
+  return result;
+}
+
+uint8_t rtcSeconds() {
+  uint8_t s;
+  return rtcReadReg(0x00, &s, 1) ? s : 0xFF;
+}
+
+// Each bar shows the clock on its second light from the top and the SD
+// logger on its third. Green = working, yellow = look at it, red = failed.
+void showHardware() {
+  uint32_t clockColor = hwClock == HC_OK ? 0x00FF00 : hwClock == HC_NO_ANSWER ? 0xFF0000 : 0xFF9600;
+  uint32_t cardColor = hwSd == HS_OK ? 0x00FF00 : hwSd == HS_FAILED ? 0xFF0000 : hwSd == HS_NO_REPLY ? 0xFF9600 : 0;
+  strip.clear();
+  for (uint8_t bay = 0; bay < NUM_SLOTS; bay++) {
+    setBarPixel(bay, PIX_PER_BAR - 2, clockColor);
+    setBarPixel(bay, PIX_PER_BAR - 3, cardColor);
+  }
+  strip.show();
+  delay(HW_SHOW_MS);
+  strip.clear();
+  strip.show();
+}
+
+// The full check takes a few seconds, so it runs only when asked (V). At
+// power-up only the quick clock check runs, and the SD result saved by the
+// last full check is reported.
+void checkHardware(bool full) {
+  uint8_t status, s0 = 0xFF;
+  hwClock = HC_NO_ANSWER;
+  if (rtcReadReg(0x0F, &status, 1)) {
+    hwClock = status & 0x80 ? HC_LOST : HC_OK;
+    s0 = rtcSeconds();
+  }
+  if (!full) {
+    uint8_t saved;
+    bool ok = hwClock != HC_NO_ANSWER && rtcReadReg(RTC_REG_SD, &saved, 1) && (saved & 0xF0) == SD_TAG;
+    hwSd = ok && (saved & 0x0F) <= HS_OFF ? (saved & 0x0F) : HS_SKIPPED;
+    return;
+  }
+  uint32_t t0 = millis();
+  hwSd = SD_CHECK ? checkSd() : HS_OFF;
+  if (hwClock != HC_NO_ANSWER) {
+    Wire.beginTransmission(RTC_ADDR);
+    Wire.write(RTC_REG_SD);
+    Wire.write((uint8_t)(SD_TAG | hwSd));
+    Wire.endTransmission();
+  }
+  if (hwClock == HC_OK) {
+    if (millis() - t0 < 1100) delay(1100 - (millis() - t0));
+    if (rtcSeconds() == s0) hwClock = HC_STOPPED;
+  }
+  showHardware();
+}
+
+// # hw,clock,OK,sd,OK
+void printHardware() {
+  Serial.print(F("# hw,clock,"));
+  Serial.print(hwClock == HC_OK ? F("OK") : hwClock == HC_NO_ANSWER ? F("NO ANSWER") : hwClock == HC_LOST ? F("LOST TIME") : F("STOPPED"));
+  Serial.print(F(",sd,"));
+  Serial.println(hwSd == HS_OK ? F("OK") : hwSd == HS_FAILED ? F("CARD FAILED") : hwSd == HS_NO_REPLY ? F("NO REPLY")
+               : hwSd == HS_OFF ? F("OFF") : F("SKIPPED"));
+}
+
 // ---------- serial commands ----------
 // ?                       print status
 // T 2026-11-12 14:30:00   set the clock
@@ -1159,6 +1383,7 @@ void handleCommand() {
       for (uint8_t n = 0; n < NUM_SLOTS; n++) {
         if (slots[n].state == FULL) slots[n].fullAt = epoch;
       }
+      if (hwClock != HC_STOPPED) hwClock = HC_OK;
       Serial.print(F("# time set,"));
       printTime();
       Serial.println();
@@ -1167,8 +1392,37 @@ void handleCommand() {
     }
   } else if (c == '?') {
     printStatus();
+    printHardware();
+  } else if (c == 'D') {
+    scanI2c();
+  } else if (c == 'V') {
+    checkHardware(true);
+    printHardware();
   } else if (c == 'G') {
     printConfig(31);
+    printMap();
+  } else if (c == 'P') {
+    // P 4 5 6 1 2 3 ...  the bay for each sensor in turn, P 0 back to config.h, P alone to ask
+    uint8_t m[NUM_SLOTS];
+    int16_t first = nextNum(p);
+    bool ok = false;
+    if (first == 0) {
+      memcpy(m, SENSOR_BAY, NUM_SLOTS);
+      ok = true;
+    } else if (first > 0) {
+      m[0] = (uint8_t)min(first, 255);
+      for (uint8_t n = 1; n < NUM_SLOTS; n++) {
+        int16_t b = nextNum(p);
+        m[n] = b < 0 ? 0 : (uint8_t)min(b, 255);
+      }
+      ok = validMap(m);
+    }
+    if (ok && memcmp(m, sensorBay, NUM_SLOTS) != 0) {
+      memcpy(sensorBay, m, NUM_SLOTS);
+      saveBlock(EE_ADDR_MAP, sensorBay, NUM_SLOTS, mapSeq);
+      lastActivity = epoch;
+    }
+    printMap();
   } else if (c == 'A') {
     int16_t bay = nextNum(p);
     int16_t id = nextNum(p);
@@ -1291,6 +1545,8 @@ void loadSettings() {
     EEPROM.update(EE_ADDR_CFG + sizeof(Config) + 3, 0xFE);  // copies so nothing
     EEPROM.update(EE_ADDR_CP, 0xFF);                        // stale loads
     EEPROM.update(EE_ADDR_CP + sizeof(Checkpoint) + 3, 0xFE);
+    EEPROM.update(EE_ADDR_MAP, 0xFF);
+    EEPROM.update(EE_ADDR_MAP + NUM_SLOTS + 3, 0xFE);
   } else {
     EEPROM.get(EE_ADDR_BOOT, bootCount);
   }
@@ -1300,6 +1556,12 @@ void loadSettings() {
   if (!loadBlock(EE_ADDR_CFG, &cfg, sizeof(cfg), cfgSeq)) {
     memset(&cfg, 0, sizeof(cfg));
     cfg.brightness = BRIGHTNESS_DEFAULT;
+    cfg.quietFrom = QUIET_FROM_DEFAULT;
+    cfg.quietTo = QUIET_TO_DEFAULT;
+  }
+
+  if (!loadBlock(EE_ADDR_MAP, sensorBay, NUM_SLOTS, mapSeq) || !validMap(sensorBay)) {
+    memcpy(sensorBay, SENSOR_BAY, NUM_SLOTS);
   }
 
   // the newest session is the highest number sitting in its own place
@@ -1330,6 +1592,9 @@ void setup() {
     slots[n].pending = EMPTY;
   }
 
+  pinMode(LOG_RX_PIN, INPUT_PULLUP);  // an unwired pin must idle high
+  checkHardware(false);
+
   rtcOk = rtcRead();
   epoch = rtcOk ? clockEpoch(clk) : 0;
   lastActivity = epoch;
@@ -1339,7 +1604,9 @@ void setup() {
 
   printHeader();
   printStatus();
+  printHardware();
   printConfig(31);
+  printMap();
   restoreCheckpoint();
 }
 

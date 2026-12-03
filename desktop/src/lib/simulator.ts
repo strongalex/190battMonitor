@@ -64,9 +64,10 @@ export class SimRack implements Transport {
   used = new Array<boolean>(NUM_BAYS).fill(false);
   flags = 0;
   brightness = 60;
-  quietFrom = 0;
-  quietTo = 0;
+  quietFrom = 22;  // same default as the firmware
+  quietTo = 6;
   backups = [0, 0];
+  map = Array.from({ length: NUM_BAYS }, (_, n) => (n % 3) * 5 + Math.floor(n / 3) + 1);  // bay each sensor feeds, one pod per row
   alertBay = 0;
   private alertLeft = 0;          // real seconds
   clockSet = true;
@@ -306,7 +307,8 @@ export class SimRack implements Transport {
 
   // ---------- output ----------
   private printStatus() {
-    this.emit(`# fw,2.2.0-demo,boot,${this.boot},clock,${this.clockSet ? localIso(this.nowMs) : 'NOT SET'},sess,${this.sessSeq}`);
+    this.emit(`# fw,2.5.0-demo,boot,${this.boot},clock,${this.clockSet ? localIso(this.nowMs) : 'NOT SET'},sess,${this.sessSeq}`);
+    this.emit('# hw,clock,OK,sd,OK');
   }
 
   private quietNow(): boolean {
@@ -343,6 +345,11 @@ export class SimRack implements Transport {
     const nums = (line.slice(1).match(/\d+/g) ?? []).map((n) => parseInt(n, 10));
     if (c === '?') {
       this.printStatus();
+    } else if (c === 'D') {
+      this.emit('# i2c,mux,1');
+      this.emit('# i2c,main,68');
+      for (let ch = 0; ch < 8; ch++) this.emit(ch < 5 ? `# i2c,ch,${ch},40,41,44` : `# i2c,ch,${ch}`);
+      this.emit('# i2c,end');
     } else if (c === 'L') {
       if (this.liveLeft <= 0) this.emit('# live on');
       this.liveLeft = 60;
@@ -364,6 +371,11 @@ export class SimRack implements Transport {
       this.emit('# marks,' + this.mark.join(','));
       this.printSet();
       this.emit(`# backups,${this.backups[0]},${this.backups[1]}`);
+      this.emit('# map,' + this.map.join(','));
+    } else if (c === 'P') {
+      if (nums[0] === 0) this.map = Array.from({ length: 15 }, (_, n) => (n % 3) * 5 + Math.floor(n / 3) + 1);
+      else if (nums.length === 15 && new Set(nums).size === 15 && nums.every((n) => n >= 1 && n <= 15)) this.map = nums;
+      this.emit('# map,' + this.map.join(','));
     } else if (c === 'A') {
       const [bay, id] = nums;
       if (nums.length === 2 && bay >= 1 && bay <= NUM_BAYS && id <= 255) {
