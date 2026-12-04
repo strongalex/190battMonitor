@@ -30,6 +30,8 @@ const uint8_t F_CLEAR = 4;    // zero the counters after the removal line prints
 const uint8_t F_FULLED = 8;   // reached full at least once this session
 const uint8_t F_HELD = 16;    // counters came from a checkpoint, keep the start voltage
 const uint8_t F_LEFT = 32;    // a battery was just pulled, waiting out the used grace period
+const uint8_t F_FAILS = 0xC0; // failed reads in a row, top two bits
+static_assert(FAULT_AFTER >= 1 && FAULT_AFTER <= 3, "FAULT_AFTER must be 1 to 3, it is counted in two bits");
 
 const uint8_t CF_ORDER = 1;    // match order lights are on
 const uint8_t CF_RECYCLE = 2;  // a used battery rejoins the order once it is full again
@@ -185,6 +187,13 @@ bool selectMux(uint8_t ch) {
   return Wire.endTransmission() == 0;
 }
 
+// every channel off, so no pod hangs on the clock's bus
+void muxOff() {
+  Wire.beginTransmission(MUX_ADDR);
+  Wire.write((uint8_t)0);
+  Wire.endTransmission();
+}
+
 bool readReg16(uint8_t addr, uint8_t reg, uint16_t &out) {
   Wire.beginTransmission(addr);
   Wire.write(reg);
@@ -204,6 +213,47 @@ bool writeReg16(uint8_t addr, uint8_t reg, uint16_t val) {
   return Wire.endTransmission() == 0;
 }
 
+void startWire() {
+  Wire.begin();
+  Wire.setClock(I2C_HZ);
+  Wire.setWireTimeout(3000, true);  // a dead branch must not hang the loop
+}
+
+bool busStuck() {
+  return digitalRead(SDA) == LOW || digitalRead(SCL) == LOW;
+}
+
+// A chip caught mid-message, say by a pod plugged in live, can hold SDA low
+// and silence the whole bus. Clocking SCL until it lets go frees it.
+// True if the bus was stuck and is free now.
+bool clearBus() {
+  if (!busStuck()) return false;
+  Wire.end();
+  pinMode(SDA, INPUT);
+  pinMode(SCL, INPUT);
+  digitalWrite(SCL, LOW);  // pulls low whenever it is switched to an output
+  for (uint8_t k = 0; k < 9 && digitalRead(SDA) == LOW; k++) {
+    pinMode(SCL, OUTPUT);
+    delayMicroseconds(5);
+    pinMode(SCL, INPUT);
+    delayMicroseconds(5);
+  }
+  // a stop: SDA rises while SCL is high
+  digitalWrite(SDA, LOW);
+  pinMode(SDA, OUTPUT);
+  delayMicroseconds(5);
+  pinMode(SDA, INPUT);
+  delayMicroseconds(5);
+  bool freed = !busStuck();
+  startWire();
+  return freed;
+}
+
+void printJam(uint8_t ch) {
+  Serial.print(F("# i2c,cleared,ch,"));
+  Serial.println(ch);
+}
+
 bool i2cPresent(uint8_t addr) {
   Wire.beginTransmission(addr);
   return Wire.endTransmission() == 0;
@@ -215,26 +265,47 @@ void printHex2(uint8_t v) {
   Serial.print(digits[v & 0x0F]);
 }
 
+const uint8_t SCAN_READS = 20;
+bool initSensor(uint8_t addr);
+
+// ,44 for an address that answers. A sensor is also set up and read
+// SCAN_READS times, as the monitor does it. ,44/35 means 35 percent of those
+// tries failed, ,44? all of them.
+void printScanned(uint8_t a) {
+  Serial.print(',');
+  printHex2(a);
+  for (uint8_t k = 0; k < BANKS_PER_CHARGER; k++) {
+    if (a != INA_ADDR[k]) continue;
+    uint8_t bad = 0;
+    for (uint8_t t = 0; t < SCAN_READS; t++) {
+      uint16_t v;
+      if (!initSensor(a) || !readReg16(a, REG_VBUS, v) || !readReg16(a, REG_CURRENT, v)) bad++;
+    }
+    if (bad == SCAN_READS) {
+      Serial.print('?');
+    } else if (bad) {
+      Serial.print('/');
+      Serial.print(bad * 100 / SCAN_READS);
+    }
+  }
+}
+
 // D: lists every address that answers. The main bus first, with every mux
 // channel off, then what each channel adds. Addresses are in hex.
 // # i2c,mux,1  # i2c,main,68  # i2c,ch,0,40,41,44 ... # i2c,end
 void scanI2c() {
+  if (clearBus()) Serial.println(F("# i2c,cleared"));
   uint8_t seen[16];  // one bit per address found on the main bus
   memset(seen, 0, sizeof(seen));
   bool mux = i2cPresent(MUX_ADDR);
-  if (mux) {
-    Wire.beginTransmission(MUX_ADDR);
-    Wire.write((uint8_t)0);
-    Wire.endTransmission();
-  }
+  if (mux) muxOff();
   Serial.print(F("# i2c,mux,"));
   Serial.println(mux ? 1 : 0);
   Serial.print(F("# i2c,main"));
   for (uint8_t a = 1; a < 127; a++) {
     if (a == MUX_ADDR || !i2cPresent(a)) continue;
     seen[a >> 3] |= 1 << (a & 7);
-    Serial.print(',');
-    printHex2(a);
+    printScanned(a);
   }
   Serial.println();
   for (uint8_t ch = 0; mux && ch < 8; ch++) {
@@ -245,16 +316,12 @@ void scanI2c() {
     Serial.print(ch);
     for (uint8_t a = 1; a < 127; a++) {
       if (a == MUX_ADDR || (seen[a >> 3] & (1 << (a & 7))) || !i2cPresent(a)) continue;
-      Serial.print(',');
-      printHex2(a);
+      printScanned(a);
     }
     Serial.println();
+    if (clearBus()) printJam(ch);
   }
-  if (mux) {
-    Wire.beginTransmission(MUX_ADDR);
-    Wire.write((uint8_t)0);
-    Wire.endTransmission();
-  }
+  if (mux) muxOff();
   Serial.println(F("# i2c,end"));
 }
 
@@ -548,17 +615,36 @@ void setState(uint8_t n, uint8_t st) {
 
 void markFault(uint8_t n) {
   Slot &s = slots[n];
-  s.flags &= ~(F_OK | F_SEEDED);
+  s.flags &= ~(F_OK | F_SEEDED | F_FAILS);
   s.pending = FAULT;
   setState(n, FAULT);
+}
+
+// A read that fails once is tried again at the next pass, with a fresh
+// setup of the sensor. Only FAULT_AFTER failures in a row show a fault, so a
+// glitch on the bus does not flash the bar. A sensor coming back from a
+// fault gets the same allowance.
+bool waitingRetry(const Slot &s) { return s.state == FAULT && !(s.flags & (F_OK | F_FAILS)); }
+
+void sensorFailed(uint8_t n) {
+  Slot &s = slots[n];
+  bool waiting = waitingRetry(s);
+  s.flags &= ~F_OK;
+  uint8_t fails = ((s.flags & F_FAILS) >> 6) + 1;
+  if (waiting || fails >= FAULT_AFTER) {
+    markFault(n);
+    return;
+  }
+  s.flags = (s.flags & ~F_FAILS) | (fails << 6);
 }
 
 // mux channel must already be selected
 void sampleSlot(uint8_t n, uint8_t addr, bool retry) {
   Slot &s = slots[n];
   if (!(s.flags & F_OK)) {
-    if (!retry || !initSensor(addr)) {
-      markFault(n);
+    // a sensor showing a fault waits for the retry, one that only just failed does not
+    if ((waitingRetry(s) && !retry) || !initSensor(addr)) {
+      sensorFailed(n);
       return;
     }
     s.flags |= F_OK;
@@ -566,9 +652,10 @@ void sampleSlot(uint8_t n, uint8_t addr, bool retry) {
 
   uint16_t rawV, rawI;
   if (!readReg16(addr, REG_VBUS, rawV) || !readReg16(addr, REG_CURRENT, rawI)) {
-    markFault(n);
+    sensorFailed(n);
     return;
   }
+  s.flags &= ~F_FAILS;
 
   float v = rawV * LSB;
   float i = fabs((int16_t)rawI * LSB);
@@ -628,15 +715,44 @@ void sampleSlot(uint8_t n, uint8_t addr, bool retry) {
   }
 }
 
+// A channel whose sensors all wait for a retry stays off the bus until it.
+// A pod that holds the bus is freed at once, so the others never see it, and
+// it only gets every fourth retry while it keeps doing it.
+uint8_t jammed = 0;  // one bit per mux channel
+uint8_t retries = 0;
+
 void sampleAll(bool retry) {
+  if (clearBus()) Serial.println(F("# i2c,cleared"));
+  if (retry) retries++;
   for (uint8_t c = 0; c < NUM_CHARGERS; c++) {
+    uint8_t first = c * BANKS_PER_CHARGER;
+    uint8_t bit = 1 << c;
+    bool due = retry && (!(jammed & bit) || (retries & 3) == 0);
+    bool idle = true;
+    for (uint8_t k = 0; k < BANKS_PER_CHARGER; k++) idle &= waitingRetry(slots[first + k]);
+    if (idle && !due) continue;
+
     bool muxOk = USE_MUX ? selectMux(c) : (c == 0);
+    bool reading = false;
     for (uint8_t k = 0; k < BANKS_PER_CHARGER; k++) {
-      uint8_t n = c * BANKS_PER_CHARGER + k;
-      if (muxOk) sampleSlot(n, INA_ADDR[k], retry);
-      else markFault(n);
+      if (muxOk) sampleSlot(first + k, INA_ADDR[k], due);
+      else sensorFailed(first + k);
+      reading |= slots[first + k].flags & F_OK;
+    }
+    if (USE_MUX && clearBus()) {
+      // the first time may be a glitch, a second time in a row is not
+      bool again = jammed & bit;
+      jammed |= bit;
+      for (uint8_t k = 0; k < BANKS_PER_CHARGER; k++) {
+        if (again) markFault(first + k);
+        else sensorFailed(first + k);
+      }
+      printJam(c);
+    } else if (reading) {
+      jammed &= ~bit;
     }
   }
+  if (USE_MUX) muxOff();
 }
 
 // add up charge once per elapsed second
@@ -1574,9 +1690,10 @@ void loadSettings() {
 
 void setup() {
   Serial.begin(SERIAL_BAUD);
-  Wire.begin();
-  Wire.setClock(100000);
-  Wire.setWireTimeout(3000, true);  // a dead branch must not hang the loop
+  startWire();
+  // the mux keeps its channel through a reset of the Nano
+  clearBus();
+  if (USE_MUX) muxOff();
 
   loadSettings();
 

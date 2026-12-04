@@ -1,0 +1,8 @@
+﻿Designator,Footprint,Quantity,Value,LCSC Part #
+"C1, C2, C3",0805,3,0.1uF,
+J1,"TerminalBlock_Phoenix_MKDS-1,5-3-5.08_1x03_P5.08mm_Horizontal",1,BANK1_TERMINAL,
+J2,JST_XH_B4B-XH-A_1x04_P2.50mm_Vertical,1,Conn_01x04,
+J3,"TerminalBlock_Phoenix_MKDS-1,5-3-5.08_1x03_P5.08mm_Horizontal",1,BANK2_TERMINAL,
+J4,"TerminalBlock_Phoenix_MKDS-1,5-3-5.08_1x03_P5.08mm_Horizontal",1,BANK3_TERMINAL,
+"R1, R2, R3",0805,3,100,
+"U1, U2, U3",TSSOP-16_4.4x5mm_P0.65mm,3,INA260,

@@ -6,9 +6,11 @@ Gompei Power is Team 190's pit battery system: the charge monitor on the rack an
 
 | Item | State |
 |---|---|
-| Electrical design | Complete on paper. Not yet built. |
-| Firmware 2.5 | Compiles for the ATmega328P. Passes its simulated-rack tests. Running on the bench with one sensor, the clock and the SD logger. Version 2.3 added the clock and SD check (`V`) and the I2C scan (`D`). Version 2.4 added the sensor map (`P`), set from the app. Version 2.5 makes the starting map one pod per row. None of them change the EEPROM layout, so nothing stored is lost. |
-| Desktop app | Written. Tested against the demo rack, output captured from the firmware tests, Match13's published example data, and Nexus data shaped after PitFUSION's notes. Never used with a real serial port, a real API key, or a live stream. |
+| Electrical design | Hub built on the bench: Nano, mux, clock, OpenLog and lightbars. Four of five sensor pods built and reading on mux channels 0 to 3, with chargers and batteries on some. |
+| Firmware 2.10 | Compiles for the ATmega328P. Passes its simulated-rack tests. Running on the bench with four pods. Version history is in section 8. |
+| Desktop app | Used with the monitor over USB on the bench. Not yet used at a live event, so the Match13, Blue Alliance and Nexus links have only been tested against sample data. |
+| SD logging | Works. The last SD check reported no reply on D4, so check the TXO to D4 wire. |
+| Soak test | Not done yet. See the last commissioning step before leaving it to run unattended. |
 | Command-line tool | Updated for the new log columns. Serial features untested. |
 | Lightbar mounts | Concept only. No CAD yet. |
 | NFC battery ID | Not started. See Future Work. |
@@ -40,7 +42,7 @@ An INA260 sensor sits in the positive wire between each charger bank and its bat
 | Bulk charge | Near 5 A | Rising from 12 V toward 14.4 V | Yellow meter filling up, top pixel blinking | CHARGING |
 | Absorption | Tapering toward zero | Held near 14.4 V | Whole bar slow-blinking orange | TAPER |
 | Full | Under 0.3 A | Above 12.7 V | Solid green | FULL |
-| Sensor fault | No answer on I2C | | One blinking magenta pixel | FAULT |
+| Sensor fault | Three failed reads in a row | | One blinking magenta pixel | FAULT |
 
 A battery that was just plugged in shows red for a few seconds until its charger starts. Red that stays means the charger is not charging it, and after five minutes it starts blinking so it gets noticed.
 
@@ -89,9 +91,9 @@ The full parts list with prices and links lives in the project cost sheet at htt
 | 1 | Adafruit 5 V 4 A supply (PID 1466) | Powers everything |
 | 1 | SparkFun OpenLog (DEV-13712) | Writes serial output to microSD |
 | 1 | Adafruit DS3231 (PID 3013) and CR1220 cell | Clock for timestamps |
-| 15 | 100 ohm resistor | Ground reference links |
-| 1 | 330 ohm resistor | LED data line |
-| 1 | 1 k and 2 k resistor | Logger RX divider |
+| 15 | 100 ohm resistor, 1/4 W | Ground reference links. Almost no current flows, so 1/4 W is plenty. |
+| 2 | 330 ohm resistor | LED data line, and the top of the logger RX divider |
+| 1 | 680 ohm resistor | Bottom of the logger RX divider |
 | 1 | 1000 uF 10 V capacitor | LED supply smoothing |
 | 1 | 10 uF capacitor | Blocks PC auto-reset, removable |
 
@@ -116,7 +118,9 @@ Orientation matters. VIN+ faces the charger and VIN- faces the battery.
 
 ### 6.2 Sensor modules
 
-Each module has three INA260 boards on one printed plate. All three share 5 V, GND, SDA, and SCL, and one 4-wire cable runs back to the hub.
+Each pod holds three INA260 boards. All three share 5 V, GND, SDA, and SCL, and one 4-wire cable runs back to the hub. On each board, VIN+ and VIN- carry the charge current. VCC and GND power the chip and are its voltage reference. Alert is not used.
+
+A pod without its 5 V feed can still answer a scan, powered weakly through the I2C pull-ups, but it cannot keep reading. Loose header pins and crimps did exactly this on the bench, and reseating them fixed it. Use locking, keyed connectors where you can, add strain relief, and wiggle each pod cable while watching the app's Sensor map dots.
 
 | Bank | Address | Jumper |
 |---|---|---|
@@ -135,7 +139,7 @@ Keep each I2C cable under about one metre.
 | A4 (SDA) | Mux SDA, DS3231 SDA |
 | A5 (SCL) | Mux SCL, DS3231 SCL |
 | D6 | 330 ohm resistor, then DIN of the first lightbar |
-| D1 (TX) | 1 k resistor to logger RXI. 2 k resistor from logger RXI to GND. |
+| D1 (TX) | 330 ohm resistor to logger RXI. 680 ohm resistor from RXI to GND, so RXI sees about 3.3 V. |
 | D4 | Logger TXO, optional. The clock and SD check and the hardware check use it to confirm the SD card. |
 | RESET | 10 uF capacitor to GND, positive leg on RESET, on a removable jumper |
 
@@ -181,7 +185,7 @@ Three tables in `firmware/batt_monitor/config.h` tie the electronics to the bays
 | `BAY_CHAIN_POS` | Where each bay's bar sits in the LED data chain |
 | `BAY_DIN_TOP` | Whether that bar's DIN end is at the top |
 
-`SENSOR_BAY` ships as a placeholder. The easier way to fix it is the **Sensor map** card on the app's Monitor screen. Each mux channel has a "Feeds" choice that moves its whole pod to a row of the rack, like row 3 for bays 3, 8 and 13, and a bay choice for each of its three sensors. Picking a bay that another sensor already feeds swaps the two. The monitor saves the map in its own EEPROM block, so it survives restarts and reflashing, and `SENSOR_BAY` is only the starting point. "Back to the map in config.h" undoes it. After the last I2C scan, a dot beside each sensor shows whether it answered.
+`SENSOR_BAY` ships as a placeholder. The easier way to fix it is the **Sensor map** card on the app's Monitor screen. Each mux channel has a "Feeds" choice that moves its whole pod to a row of the rack, like row 3 for bays 3, 8 and 13, and a bay choice for each of its three sensors. Picking a bay that another sensor already feeds swaps the two. The monitor saves the map in its own EEPROM block, so it survives restarts and reflashing, and `SENSOR_BAY` is only the starting point. "Back to the map in config.h" undoes it. A dot beside each sensor shows whether it is reading right now. It comes from the same state as the rack and the light bars, so a red dot always matches a bay showing a sensor fault.
 
 The monitor cannot tell batteries apart. It knows a battery by the bay it sits in. The desktop app tells it which battery that is, and from then on the monitor assumes whatever comes back to that bay is the same battery. Return each battery to its own bay, or update the bay in the app when you move one.
 
@@ -194,11 +198,27 @@ Source is in `firmware/batt_monitor`. All site settings are in `config.h`. The s
 1. Install the Arduino IDE and the Adafruit NeoPixel library.
 2. Open `batt_monitor.ino`. Select board Arduino Nano and processor ATmega328P. Clones often need the Old Bootloader option.
 3. Pull the 10 uF capacitor off RESET. Upload fails with it fitted.
-4. Upload, then refit the capacitor.
+4. Upload and wait for "Done uploading", then refit the capacitor. An upload cut short leaves a monitor that only plays the startup animation or prints junk. Upload again.
 
-The build uses about 23.8 KB of 30.7 KB flash and about 1.6 KB of 2 KB RAM, counting the LED buffer. RAM is the tight resource. Avoid adding libraries that allocate buffers.
+Change `FW_VERSION` in both `config.h` files whenever the firmware changes, and only then. The app shows it on the Monitor screen.
+
+The build uses about 27.3 KB of 30.7 KB flash and about 1.7 KB of 2 KB RAM, counting the LED buffer. RAM is the tight resource. Avoid adding libraries that allocate buffers.
 
 The first boot of a new EEPROM layout clears what the monitor had stored: battery ids per bay, the match order, marks, brightness, quiet hours, cart backups and the stored sessions. Version 2.2 has a new layout, so after flashing it, connect the app and set the bays again; the app sends its cart backups by itself. The app's catalog and history are not affected. Collect the stored sessions with the app before flashing. Version 2.2 also keeps eight spare bytes in the settings block, so a future setting can be added there without another wipe.
+
+**Versions**
+
+| Version | Change |
+|---|---|
+| 2.2 | New EEPROM layout. The last version that clears stored settings. |
+| 2.3 | Clock and SD check (`V`) and I2C scan (`D`) |
+| 2.4 | Sensor map (`P`), set from the app |
+| 2.5 | Starting map is one pod per row |
+| 2.6 | Frees a stuck I2C bus on its own |
+| 2.7 | Rides through brief read glitches. I2C at 50 kHz. |
+| 2.8 | A sensor coming back from a fault gets the same allowance |
+| 2.9 | Finds which pod holds the bus and keeps it off the bus. Mux switched off between rounds. |
+| 2.10 | The scan sets up and reads each sensor the way the monitor does |
 
 **Clock and SD check**
 
@@ -217,7 +237,11 @@ At power-up only the quick part runs. It asks the clock if it answers and if it 
 
 **I2C scan**
 
-The Monitor screen's **Scan the I2C bus** button sends `D`. It lists every address that answers, on the main bus first, then on each mux channel. Each channel should show 0x40, 0x41 and 0x44 for its charger's three sensors, and any missing one is marked. The main bus should show the clock at 0x68, and the mux line says whether it answers at 0x70. With `USE_MUX` false, a sensor wired straight to the Nano shows on the main bus. The scan takes well under a second unless the bus is jammed.
+The Monitor screen's **Scan the I2C bus** button sends `D`. It lists every address that answers, on the main bus first, then on each mux channel. Each channel should show 0x40, 0x41 and 0x44 for its charger's three sensors, and any missing one is marked. The main bus should show the clock at 0x68, and the mux line says whether it answers at 0x70. With `USE_MUX` false, a sensor wired straight to the Nano shows on the main bus. Each sensor that answers is also set up and read 20 times, the same steps the monitor takes when it reads it. If any of those tries fail, the scan shows the share, like "answers, 35% of reads failed". A healthy sensor fails none. Failed reads from a chip that answers point at its 5 V, ground or a weak data line, more than a missing chip. The scan is a snapshot, so the Sensor map dots show what is reading now. The scan takes well under a second unless the bus is jammed.
+
+**Read glitches.** One failed reading does not show a fault. The monitor sets the sensor up again on the next pass, a quarter second later. Only `FAULT_AFTER` failures in a row, three by default, turn the bay to a sensor fault. A bay already showing a fault is tried every `RETRY_MS`. Once it reads again, it gets the same allowance while it comes back. I2C runs at `I2C_HZ`, 50 kHz, which is more forgiving on long pod cables than the standard 100 kHz.
+
+**Stuck bus.** Plugging a pod in with the power on can catch a chip mid-message. It then holds SDA low and nothing on the bus answers, the clock and the mux included. Before every round of readings, and before a scan, the monitor checks both lines. If one is held low, it pulses SCL up to nine times until the chip lets go, sends a stop and restarts I2C. It prints `# i2c,cleared` when that works. It also checks right after reading each mux channel, so a pod that holds the bus is freed before the next channel and named, as `# i2c,cleared,ch,1`. The first time counts as a glitch. If the same pod does it again, its three bays show a sensor fault and the pod only gets every fourth retry, about every 20 seconds, until it reads cleanly. A channel whose sensors all show a fault stays switched off between retries, and every channel is switched off after each round, so the clock never shares the bus with a pod. The Monitor screen's I2C card counts these per channel. A line shorted for good stays faulted without filling the log. Unplug pods with the power off anyway.
 
 **Design notes worth knowing**
 
@@ -242,7 +266,7 @@ Every command that changes something answers with a line showing the new state. 
 | `?` | Print firmware version, boot count, clock, and newest session number, then the last clock and SD check | `# fw,...` and `# hw,...` |
 | `V` | Check the clock and SD card. Takes 4 to 10 seconds. | `# hw,...` |
 | `P 13 14 15 4 5 6 ...` | Set the bay each sensor feeds, 15 bays in sensor order (channel 0 bank 1 first). A map that skips or repeats a bay is refused. `P 0` goes back to `SENSOR_BAY`. `P` alone just prints it. | `# map,...` |
-| `D` | Scan the I2C bus: the main bus with every mux channel off, then what each channel adds. Addresses are hex. | `# i2c,mux,1`, `# i2c,main,68`, `# i2c,ch,0,40,41,44` for each channel, then `# i2c,end` |
+| `D` | Scan the I2C bus: the main bus with every mux channel off, then what each channel adds. Addresses are hex. Each sensor is set up and read 20 times. `/35` after its address means 35 percent of those tries failed, and `?` means all of them. | `# i2c,mux,1`, `# i2c,main,68`, `# i2c,ch,0,40,41/35,44` for each channel, then `# i2c,end` |
 | `T 2026-11-12 14:30:00` | Set the clock | `# time set,...` |
 | `L` | Start or extend live output for 60 seconds | `# live on`, then `L` lines every 2 seconds |
 | `I 7` | Blink bay 7 white for 15 seconds. `I 0` stops. | `# identify,7` |
@@ -583,7 +607,7 @@ The Batteries screen flags a battery when its logs show one of these. They are h
 | Any outage | Battery ids, match order, used marks, mark lights, brightness, and stored sessions are all kept. |
 | Power dies in the middle of a save | The previous save is used. Nothing is corrupted. |
 | Battery pulled | Bay shows empty after 2 seconds. Final counts and a session line are logged. |
-| Sensor cable pulled | Those three bars blink magenta. They recover within 5 seconds of reconnecting. |
+| Sensor cable pulled | Those three bars blink magenta within a second. They recover within 5 seconds of reconnecting, or about 20 if the pod held the bus. |
 | PC plugged in | No reset, as long as the RESET capacitor is fitted. Without it the monitor restarts, skips the animation, and resumes its counts. |
 | PC unplugged | Nothing changes on the rack. |
 | PC loses power | The rack carries on. When the PC starts again, the app reconnects, reloads the event from its saved copy, reopens the tab it was on, and does not repeat alerts or celebrations. |
@@ -642,10 +666,11 @@ Do these in order. Do not connect chargers until step 5.
 3. **One sensor module.** Plug a module into mux channel 0. The matching bars should change to one dim white pixel.
 4. **All lightbars.** Wire the full chain. Power-cycle and watch the startup wave. It should sweep left to right and climb each bar from the bottom. In the app, click each bay and press "Blink this bay". The bar at that bay should blink. If the wrong bar blinks, fix `BAY_CHAIN_POS`. If a bar fills from the top, flip its entry in `BAY_DIN_TOP`.
 5. **One charger lead.** Wire one bank through its sensor. Check the ground reference voltage as described in 6.1 before fitting the 100 ohm link. Plug in a battery and watch the Rack screen. Voltage should read within about 0.1 V of a multimeter.
-6. **Trace the leads.** Plug a battery into one bay at a time. Note which bay the app reports. Edit `SENSOR_BAY` until the reported bay matches the real one for all 15.
+6. **Trace the leads.** Plug a battery into one bay at a time. Note which bay the app reports. Fix any mismatch on the Sensor map card. Run the I2C scan after each pod goes in. Every sensor should show with no failed reads.
 7. **Full cycle.** Charge one partly used battery from start to finish with the app connected. Use the result to tune thresholds.
 8. **Batteries.** Add each battery on the Batteries screen and set which bay it lives in. Label the batteries and bays to match.
 9. **Power cut.** With a battery charging and a match order set, pull the monitor's power for a few seconds. The counts, the order, and the battery ids should all come back.
+10. **Soak test.** First, a few hours nearby with every bay charging. Every 30 minutes feel the INA260 boards, fuses, SB120s and 100 ohm resistors. Anything more than barely warm needs a look. Then an overnight run of 8 to 12 hours with someone in the building. Next morning the log should have no `# i2c,cleared` lines and no sensor faults, and the boot count should not have changed. Repeat after any wiring change. Unattended means nobody watching the screen, not an empty building. Charge on a non-flammable surface with a smoke detector nearby.
 
 ## 13. Tuning
 
@@ -660,6 +685,8 @@ All values are in `config.h`.
 | `V_MAX` | A bay flashes orange or logs TAPER as its battery is pulled. Lower it, but keep it above 16.5 V, the charger's repair mode. |
 | `SD_CHECK` | The logger's TXO is not wired to D4. Set it to false to skip the SD part of the check. |
 | `HW_SHOW_MS` | The clock and SD lights after a check go by too fast or too slow |
+| `FAULT_AFTER` | Bays flash a sensor fault on brief glitches. Raise it, up to 3. Lower it to see faults sooner. |
+| `I2C_HZ` | Readings drop out on long pod cables. 50 kHz is the default. Try 25000 on very long runs. |
 | `I_CHARGING` | Bays turn green while the charger is still finishing |
 | `HOLD_DETECT_MS` | A freshly plugged-in battery flashes red before its charger starts. Raise it. |
 | `COL_...` | A color reads wrong through the diffuser. `COL_USED` is purple and `COL_NEXT` is light blue. |
@@ -680,6 +707,10 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | Bars dark from one point onward | Broken data joint between the last lit bar and the first dark one |
 | Three bars blink magenta | That charger's module cable is unplugged or its mux channel is wrong |
 | One bar blinks magenta | That INA260 has the wrong address jumper or a bad joint |
+| A pod's bays stay magenta, but the scan lists all three of its sensors | Measure 5 V between VCC and GND on that pod's boards. If it reads well under 5 V, its 5 V feed is open. The chips then run on what leaks in through the I2C pull-ups, enough to answer a scan but not to keep reading. |
+| Bars of one pod go magenta together after running a while | That pod's 5 V or ground feed is loose or sagging. Measure 5 V at the pod with the chargers running. The scan may still find all three sensors, with a share of their reads failing. |
+| Many `# i2c,cleared,ch,N` lines in the log | The pod on channel N keeps holding the bus. Usually a loose contact on its cable or headers. Reseat them and wiggle-test. Keep pod cables away from charger leads and the LED data line. |
+| Many plain `# i2c,cleared` lines | Something on the main bus, the clock or the mux, keeps holding it. Check their wiring and the Nano's ground. |
 | All 15 blink magenta | Mux not answering. Check SDA, SCL, and mux power. |
 | Bar is solid red | Battery connected but charger is not charging. Check the charger for an error or standby. A deeply drained or failed battery also does this. |
 | Light blue pixel on the wrong battery | The match order is by bay. Check that the right battery is assigned to that bay in the app. |
@@ -692,6 +723,9 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | Flicker or wrong colors far from the supply | Voltage drop. Check trunk connections and the capacitor. |
 | Log has no timestamps | Clock not set, or the coin cell is dead |
 | SD card empty or garbled | Baud mismatch. Check `config.txt` and the RX divider. |
+| Both OpenLog LEDs blink together every half second | OpenLog did an emergency reset because RXI was held low at power-up, and rewrote `config.txt` to 9600 baud. Check the divider, then copy `sdcard/config.txt` back to the card. |
+| SD check says NO REPLY | The OpenLog's TXO is not reaching D4 |
+| Only the startup animation plays, or the app cannot connect after an upload | The upload was cut short. Upload again and wait for "Done uploading". |
 | Third light from the top red after a check | The SD logger cannot open its card. Reseat it, or reformat it FAT32. |
 | Second light from the top yellow or red after a check | Clock trouble. Yellow, check the coin cell. Red, check the clock's wires. |
 | Upload fails | RESET capacitor still fitted, or wrong bootloader option |
@@ -712,7 +746,7 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 - The percentage is an estimate.
 - Battery health is not measured. The app's health signals are trends from the charge logs.
 - A battery is known by its bay. Moving one without telling the app mixes up two histories.
-- The Nano has about 7 KB of flash and about 400 bytes of RAM left. Large new features need a bigger controller.
+- The Nano has about 3 KB of flash and about 350 bytes of RAM left, most of which the stack needs. Large new features need a bigger controller.
 - Resistance readings are rough and include the leads. They are for comparing a battery with itself over time.
 - Without a Blue Alliance key, match times are estimates and the win celebration cannot run.
 - Nexus practice matches are not shown; the app plans quals and playoffs.
@@ -720,12 +754,12 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 - Charge used per match needs the app running at the event, since it ties matches to pulls as they happen.
 - The app cannot read the SD card through the monitor. Pull the card and import its files.
 - EEPROM is rated for about 100,000 writes. Saves alternate between two copies, so at one save per 5 minutes of charging that is roughly two years of continuous charging time.
-- Nothing here has run on real hardware yet.
+- Only bench runs so far. No full season, overnight soak or live event yet.
 
 ## 16. Future work
 
 - **Lightbar mounts.** One printed part per bay, mounted vertically on the rack's vertical rails. Target about 16 mm wide, 60 mm tall, 8 mm thick, with a thin white front wall as a diffuser. Measure the rail face and a real stick before modeling.
-- **Sensor plates.** One printed plate per charger to hold three INA260 boards.
+- **Custom PCBs.** A pod board with three INA260 chips and a keyed connector, and a hub board for the Nano, mux, clock and OpenLog. They would replace the loose boards and jumper wires behind the bench dropouts. A KiCad project is started in `pcbs/battmonitr`.
 - **NFC battery ID.** A reader in each bay would remove the fixed-bay assumption. The steel rack and the lead in the batteries cut NFC range, so prototype one bay with a PN532 reader and on-metal tags before committing.
 - **ESP32 upgrade.** No ESP32 code exists yet. If NFC goes ahead, move to an ESP32 for memory, storage, and Wi-Fi. It needs a level shifter on the LED data line. The sketch should port with small changes: `EEPROM.begin()` and `commit()`, a second serial port for the logger, and a different reset-cause check. The serial protocol can stay the same, so the desktop app would not change.
 
@@ -749,3 +783,4 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | `tools/pit_monitor.py` | Command-line tool |
 | `branding/` | The logo. `gompei-power-logo.dxf` is the drawing in AutoCAD 2010 format, in millimeters, about 98 mm across; `gompei-power-logo-r12.dxf` is the same in R12 for older software and laser cutters. Layers: OUTER_RING, GOAT, BOLT, CHARGE_BARS_RED, CHARGE_BARS_GRAY, so each color cuts or prints on its own. The SVG and PNG are made from it. The app's copy is `desktop/src/components/logoPaths.ts`, and the icons are in `desktop/assets/`. |
 | `sdcard/config.txt` | OpenLog settings, copy to the card |
+| `pcbs/` | KiCad projects for the custom boards, just started |

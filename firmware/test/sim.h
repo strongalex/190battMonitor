@@ -12,6 +12,8 @@ struct SimBay {
   bool present = false;     // battery plugged in
   bool charger = true;      // charger bank is working
   bool sensorOk = true;     // INA260 answers
+  bool readsFail = false;   // answers its address, but reads come back empty
+  int failPct = 0;          // percent of reads that come back empty
   double rest = 12.3;       // open-circuit volts
   double need = 0;          // amp-hours the battery still wants
   double startDelay = 3.0;  // seconds from plug-in to charge start
@@ -30,6 +32,11 @@ struct Sim {
   uint64_t wallMs = 0;      // never resets
   uint64_t bootMs = 0;      // wall time of the last boot
   bool muxOk = true;
+  bool sdaStuck = false;    // a chip holds SDA low
+  int stuckPulses = 3;      // SCL pulses that free it, 0 = never
+  int jamCh = -1;           // a pod on this mux channel holds SDA after every read
+  bool sclDriven = false;   // the sketch is pulling SCL low
+  bool sdaDriven = false;
   bool rtcPresent = true;
   bool rtcStopped = false;  // coin cell died
   bool rtcFrozen = false;   // answers, but its time stands still

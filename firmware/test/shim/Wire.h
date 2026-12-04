@@ -3,7 +3,8 @@
 
 class TwoWire {
 public:
-  void begin() {}
+  void begin();
+  void end() {}
   void setClock(uint32_t) {}
   void setWireTimeout(uint32_t, bool) {}
   void beginTransmission(uint8_t addr);

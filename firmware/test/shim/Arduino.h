@@ -32,6 +32,15 @@ void delay(uint32_t ms);
 #define ADSC 6
 #define OUTPUT 1
 #define INPUT_PULLUP 2
+#define INPUT 0
+#ifndef LOW
+#define LOW 0
+#define HIGH 1
+#endif
+static const uint8_t SDA = 18;
+static const uint8_t SCL = 19;
+int digitalRead(uint8_t pin);
+inline void delayMicroseconds(unsigned) {}
 extern uint8_t ADMUX;
 extern uint16_t ADC;
 struct AdcControl {
@@ -40,7 +49,7 @@ struct AdcControl {
   operator uint8_t() const { return v; }
 };
 extern AdcControl ADCSRA;
-inline void pinMode(uint8_t, uint8_t) {}
+void pinMode(uint8_t pin, uint8_t mode);
 void digitalWrite(uint8_t pin, uint8_t value);
 
 class SerialPort {

@@ -71,7 +71,7 @@ export type Message =
   | { kind: 'hw'; clock: string; sd: string }
   | { kind: 'sdRestart' }
   | { kind: 'map'; bays: number[] }
-  | { kind: 'i2c'; part: 'mux' | 'main' | 'ch' | 'end'; ch?: number; addrs?: number[]; ok?: boolean }
+  | { kind: 'i2c'; part: 'mux' | 'main' | 'ch' | 'end' | 'cleared'; ch?: number; addrs?: number[]; fails?: Record<number, number>; ok?: boolean }
   | { kind: 'note'; text: string };
 
 const STATES: BayState[] = ['EMPTY', 'CHARGING', 'TAPER', 'FULL', 'IDLE', 'FAULT'];
@@ -157,21 +157,36 @@ function parseStatus(f: string[]): Message | null {
 }
 
 function parseI2c(f: string[]): Message | null {
+  // 44 answers. 44/35 answers but 35 percent of its test reads failed, 44? all of them
   const hex = (xs: string[]) => {
-    const out = xs.map((x) => (/^[0-9A-Fa-f]{1,2}$/.test(x) ? parseInt(x, 16) : NaN));
-    return out.some(Number.isNaN) ? null : out;
+    const addrs: number[] = [];
+    const fails: Record<number, number> = {};
+    for (const x of xs) {
+      const m = /^([0-9A-Fa-f]{1,2})(\?|\/(\d{1,3}))?$/.exec(x);
+      if (!m) return null;
+      const a = parseInt(m[1], 16);
+      addrs.push(a);
+      if (m[2] === '?') fails[a] = 100;
+      else if (m[3]) fails[a] = Math.min(100, parseInt(m[3], 10));
+    }
+    return { addrs, fails };
   };
   const part = f[1];
   if (part === 'mux') return { kind: 'i2c', part, ok: f[2] === '1' };
   if (part === 'end') return { kind: 'i2c', part };
+  // # i2c,cleared on the main bus, # i2c,cleared,ch,1 when a pod held it
+  if (part === 'cleared') {
+    const ch = f[2] === 'ch' ? int(f[3] ?? '') : NaN;
+    return Number.isNaN(ch) ? { kind: 'i2c', part } : { kind: 'i2c', part, ch };
+  }
   if (part === 'main') {
-    const addrs = hex(f.slice(2));
-    return addrs ? { kind: 'i2c', part, addrs } : null;
+    const got = hex(f.slice(2));
+    return got ? { kind: 'i2c', part, ...got } : null;
   }
   if (part === 'ch') {
     const ch = int(f[2] ?? '');
-    const addrs = hex(f.slice(3));
-    return !Number.isNaN(ch) && addrs ? { kind: 'i2c', part, ch, addrs } : null;
+    const got = hex(f.slice(3));
+    return !Number.isNaN(ch) && got ? { kind: 'i2c', part, ch, ...got } : null;
   }
   return null;
 }
@@ -203,7 +218,7 @@ export function parseLine(raw: string): Message | null {
     if (head === '# fw') return parseStatus(f);
     // # hw,clock,OK,sd,NO REPLY   the power-up check
     if (head === '# hw') return f[1] === 'clock' && f[3] === 'sd' && f[2] && f[4] ? { kind: 'hw', clock: f[2], sd: f[4] } : null;
-    // # i2c,mux,1  # i2c,main,68  # i2c,ch,0,40,41,44  # i2c,end   from the D scan
+    // # i2c,mux,1  # i2c,main,68  # i2c,ch,0,40,41/35,44  # i2c,end   from the D scan
     if (head === '# i2c') return parseI2c(f);
     // # map,1,2,3,...  the bay each sensor feeds, index = mux channel * 3 + bank
     if (head === '# map') {

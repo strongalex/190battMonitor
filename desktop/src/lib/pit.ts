@@ -52,7 +52,10 @@ export interface PitState {
   hw: { clock: string; sd: string } | null;  // clock and SD check at power-up
   map: number[] | null;  // bay each sensor feeds, index = mux channel * 3 + bank
   // the last I2C scan; ch holds each mux channel's addresses
-  i2c: { done: boolean; mux: boolean; main: number[]; ch: number[][] } | null;
+  // the last D scan. fails holds the percent of test reads that failed, by address
+  i2c: { done: boolean; at: number; mux: boolean; main: number[]; mainFails: Record<number, number>; ch: number[][]; fails: Record<number, number>[] } | null;
+  // times the monitor freed a held bus since connecting, on the main bus and per mux channel
+  jams: { main: number; ch: number[] };
   bays: (BayView | null)[];
   ids: number[];
   order: { flags: number; next: number; items: OrderItem[] };
@@ -126,6 +129,7 @@ function emptyDevice() {
     status: null,
     hw: null,
     i2c: null,
+    jams: { main: 0, ch: [] as number[] },
     map: null,
     bays: new Array<BayView | null>(NUM_BAYS).fill(null),
     ids: zeros(),
@@ -352,14 +356,27 @@ export class Pit {
         this.set({ map: m.bays });
         break;
       case 'i2c': {
-        const cur = this.state.i2c ?? { done: false, mux: false, main: [], ch: [] };
-        if (m.part === 'mux') this.set({ i2c: { done: false, mux: !!m.ok, main: [], ch: [] } });
-        else if (m.part === 'main') this.set({ i2c: { ...cur, main: m.addrs ?? [] } });
+        if (m.part === 'cleared') {
+          const { main, ch } = this.state.jams;
+          if (m.ch === undefined) this.set({ jams: { main: main + 1, ch } });
+          else {
+            const next = [...ch];
+            next[m.ch] = (next[m.ch] ?? 0) + 1;
+            this.set({ jams: { main, ch: next } });
+          }
+          break;
+        }
+        const fresh = { done: false, at: Date.now(), mux: false, main: [], mainFails: {}, ch: [], fails: [] };
+        const cur = this.state.i2c ?? fresh;
+        if (m.part === 'mux') this.set({ i2c: { ...fresh, mux: !!m.ok } });
+        else if (m.part === 'main') this.set({ i2c: { ...cur, main: m.addrs ?? [], mainFails: m.fails ?? {} } });
         else if (m.part === 'ch') {
           const ch = [...cur.ch];
+          const fails = [...cur.fails];
           ch[m.ch ?? 0] = m.addrs ?? [];
-          this.set({ i2c: { ...cur, ch } });
-        } else this.set({ i2c: { ...cur, done: true } });
+          fails[m.ch ?? 0] = m.fails ?? {};
+          this.set({ i2c: { ...cur, ch, fails } });
+        } else this.set({ i2c: { ...cur, done: true, at: Date.now() } });
         break;
       }
       case 'bays':

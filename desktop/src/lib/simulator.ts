@@ -307,7 +307,7 @@ export class SimRack implements Transport {
 
   // ---------- output ----------
   private printStatus() {
-    this.emit(`# fw,2.5.0-demo,boot,${this.boot},clock,${this.clockSet ? localIso(this.nowMs) : 'NOT SET'},sess,${this.sessSeq}`);
+    this.emit(`# fw,2.10.0-demo,boot,${this.boot},clock,${this.clockSet ? localIso(this.nowMs) : 'NOT SET'},sess,${this.sessSeq}`);
     this.emit('# hw,clock,OK,sd,OK');
   }
 

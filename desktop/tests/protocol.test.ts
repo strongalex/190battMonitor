@@ -38,7 +38,7 @@ describe('parseLine against real firmware output', () => {
   });
 
   it('reads status, config, and replies', () => {
-    expect(kinds('status')[0]).toEqual({ kind: 'status', fw: '2.5.0', boot: 1, clock: '2026-11-15T09:00:01', sess: 0 });
+    expect(kinds('status')[0]).toEqual({ kind: 'status', fw: '2.10.0', boot: 1, clock: '2026-11-15T09:00:01', sess: 0 });
     expect(kinds('bays').at(-1)).toMatchObject({ ids: [11, 12, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
     expect(kinds('marks').at(-1)).toMatchObject({ marks: [0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
     expect(kinds('set').at(-1)).toEqual({ kind: 'set', brightness: 80, quietFrom: 22, quietTo: 6, quietNow: false });
@@ -118,11 +118,16 @@ describe('parseLine on bad input', () => {
 
   it('reads an I2C scan', () => {
     expect(parseLine('# i2c,mux,1')).toEqual({ kind: 'i2c', part: 'mux', ok: true });
-    expect(parseLine('# i2c,main,68')).toEqual({ kind: 'i2c', part: 'main', addrs: [0x68] });
-    expect(parseLine('# i2c,main')).toEqual({ kind: 'i2c', part: 'main', addrs: [] });
-    expect(parseLine('# i2c,ch,2,41,44')).toEqual({ kind: 'i2c', part: 'ch', ch: 2, addrs: [0x41, 0x44] });
-    expect(parseLine('# i2c,ch,7')).toEqual({ kind: 'i2c', part: 'ch', ch: 7, addrs: [] });
+    expect(parseLine('# i2c,main,68')).toEqual({ kind: 'i2c', part: 'main', addrs: [0x68], fails: {} });
+    expect(parseLine('# i2c,main')).toEqual({ kind: 'i2c', part: 'main', addrs: [], fails: {} });
+    expect(parseLine('# i2c,ch,2,41,44')).toEqual({ kind: 'i2c', part: 'ch', ch: 2, addrs: [0x41, 0x44], fails: {} });
+    expect(parseLine('# i2c,ch,1,40,41?,44/35')).toEqual({ kind: 'i2c', part: 'ch', ch: 1, addrs: [0x40, 0x41, 0x44], fails: { 0x41: 100, 0x44: 35 } });
+    expect(parseLine('# i2c,ch,7')).toEqual({ kind: 'i2c', part: 'ch', ch: 7, addrs: [], fails: {} });
+    expect(parseLine('# i2c,ch,1,41??')).toBeNull();
+    expect(parseLine('# i2c,ch,1,41/')).toBeNull();
     expect(parseLine('# i2c,end')).toEqual({ kind: 'i2c', part: 'end' });
+    expect(parseLine('# i2c,cleared')).toEqual({ kind: 'i2c', part: 'cleared' });
+    expect(parseLine('# i2c,cleared,ch,1')).toEqual({ kind: 'i2c', part: 'cleared', ch: 1 });
     expect(parseLine('# i2c,ch,2,4G')).toBeNull();
   });
 

@@ -35,13 +35,21 @@ const I2C_NAMES: Record<number, string> = {
 const SENSOR_ADDRS = [0x40, 0x41, 0x44];
 const hexAddr = (a: number) => '0x' + a.toString(16).toUpperCase().padStart(2, '0');
 
-function I2cRow({ label, addrs, expect }: { label: string; addrs: number[]; expect?: number[] }) {
+function I2cRow({ label, addrs, fails, expect }: { label: string; addrs: number[]; fails?: Record<number, number>; expect?: number[] }) {
   const missing = (expect ?? []).filter((a) => !addrs.includes(a));
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', gap: 10, padding: '6px 0', borderTop: '1px solid var(--line)' }}>
       <div className="k">{label}</div>
       <div className="row" style={{ gap: 6 }}>
-        {addrs.map((a) => <span key={a} className="chip" title={I2C_NAMES[a] ?? 'Unknown device'}>{hexAddr(a)} {I2C_NAMES[a] ?? 'unknown'}</span>)}
+        {addrs.map((a) => {
+          const pct = fails?.[a] ?? 0;
+          if (!pct) return <span key={a} className="chip" title={I2C_NAMES[a] ?? 'Unknown device'}>{hexAddr(a)} {I2C_NAMES[a] ?? 'unknown'}</span>;
+          return (
+            <span key={a} className="chip warn" title="It answers its address but some reads fail. Check its 5 V, ground and data wires.">
+              {hexAddr(a)} {pct >= 100 ? 'answers, every read failed' : `answers, ${pct}% of reads failed`}
+            </span>
+          );
+        })}
         {missing.map((a) => <span key={a} className="chip" style={{ color: 'var(--bad)' }}>{hexAddr(a)} missing</span>)}
         {!addrs.length && !missing.length && <span className="faint">Nothing</span>}
       </div>
@@ -57,7 +65,6 @@ const POD_BAYS = [1, 2, 3, 4, 5].map((r) => [r, r + 5, r + 10]);
 function SensorMapCard({ state }: { state: PitState }) {
   const on = state.conn === 'on';
   const map = state.map;
-  const scan = state.i2c?.done && state.i2c.mux ? state.i2c : null;
   const pick = (n: number, bay: number) => { if (map) void pit.setMap(moveSensor(map, n, bay)); };
   const pickPod = (ch: number, g: number) => {
     if (!map) return;
@@ -92,11 +99,13 @@ function SensorMapCard({ state }: { state: PitState }) {
                     </label>
                     {[0, 1, 2].map((k) => {
                       const addr = [0x40, 0x41, 0x44][k];
-                      const found = scan ? (scan.ch[ch] ?? []).includes(addr) : null;
+                      // the same reading the rack and the light bar show
+                      const live = on ? state.bays[bays[k] - 1] : null;
+                      const reading = live ? live.state !== 'FAULT' : null;
                       return (
                         <label key={k} className="field" style={{ minWidth: 92 }}>
                           <span>
-                            {found !== null && <span className={`dot ${found ? 'tone-ready' : 'tone-bad'}`} title={found ? 'Found in the last scan' : 'Not found in the last scan'} style={{ marginRight: 5 }} />}
+                            {reading !== null && <span className={`dot ${reading ? 'tone-ready' : 'tone-bad'}`} title={reading ? `Reading bay ${bays[k]}` : `Not reading. Bay ${bays[k]} shows a sensor fault.`} style={{ marginRight: 5 }} />}
                             Bank {k + 1}, 0x{addr.toString(16).toUpperCase()}
                           </span>
                           <select className="select" value={bays[k]} disabled={!on} onChange={(e) => pick(ch * 3 + k, parseInt(e.target.value, 10))}>
@@ -113,7 +122,7 @@ function SensorMapCard({ state }: { state: PitState }) {
           <div className="row" style={{ marginTop: 10 }}>
             <button type="button" className="btn" disabled={!on} onClick={() => void pit.resetMap()}>Back to the map in config.h</button>
           </div>
-          <div className="faint" style={{ fontSize: 11, marginTop: 8 }}>The monitor keeps this map through restarts. Picking a bay another sensor feeds swaps the two. Run the I2C scan to see which sensors answer.</div>
+          <div className="faint" style={{ fontSize: 11, marginTop: 8 }}>The monitor keeps this map through restarts. Picking a bay another sensor feeds swaps the two. A green dot means that sensor is reading right now. A red one matches the fault on the rack and the light bar.</div>
         </>
       )}
     </div>
@@ -124,6 +133,8 @@ function I2cCard({ state }: { state: PitState }) {
   const on = state.conn === 'on';
   const [scanning, setScanning] = useState(false);
   const scan = state.i2c;
+  const jams = state.jams;
+  const jammed = jams.ch.map((n, ch) => ({ n: n ?? 0, ch })).filter((j) => j.n > 0);
   return (
     <div className="card pad">
       <h2>I2C devices <small>every chip the Nano can reach</small></h2>
@@ -133,9 +144,24 @@ function I2cCard({ state }: { state: PitState }) {
           {scanning ? 'Scanning…' : 'Scan the I2C bus'}
         </button>
       </div>
+      {(jammed.length > 0 || jams.main > 0) && (
+        <div style={{ marginTop: 10, fontSize: 13 }}>
+          <div className="row" style={{ gap: 6 }}>
+            <span className="k" style={{ marginRight: 4 }}>Bus held since connecting</span>
+            {jammed.map((j) => <span key={j.ch} className="chip warn">Channel {j.ch}, {j.n} {j.n === 1 ? 'time' : 'times'}</span>)}
+            {jams.main > 0 && <span className="chip warn">Main bus, {jams.main} {jams.main === 1 ? 'time' : 'times'}</span>}
+          </div>
+          <div className="faint" style={{ fontSize: 11, marginTop: 4 }}>
+            A chip on that channel held the data line low and the monitor freed it. A pod that keeps doing it stays off the bus and gets another try every 20 seconds.
+          </div>
+        </div>
+      )}
       {scan && (
         <div style={{ marginTop: 10, fontSize: 13 }}>
-          <I2cRow label="Main bus" addrs={scan.main} />
+          <div className="faint" style={{ fontSize: 11, marginBottom: 4 }}>
+            {scan.done ? `Scanned at ${new Date(scan.at).toLocaleTimeString()}. Each sensor was set up and read 20 times, the way the monitor reads it. The Sensor map dots show what is reading now.` : 'Scanning…'}
+          </div>
+          <I2cRow label="Main bus" addrs={scan.main} fails={scan.mainFails} />
           <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', gap: 10, padding: '6px 0', borderTop: '1px solid var(--line)' }}>
             <div className="k">Mux at 0x70</div>
             <div style={{ color: scan.mux ? undefined : 'var(--bad)' }}>{scan.mux ? 'Answers' : 'Not answering. No sensor behind it can be reached.'}</div>
@@ -143,9 +169,8 @@ function I2cCard({ state }: { state: PitState }) {
           {scan.mux && Array.from({ length: 8 }, (_, ch) => {
             const addrs = scan.ch[ch] ?? [];
             if (ch >= 5 && !addrs.length) return null;
-            return <I2cRow key={ch} label={ch < 5 ? `Channel ${ch}, charger ${ch + 1}` : `Channel ${ch}`} addrs={addrs} expect={ch < 5 ? SENSOR_ADDRS : undefined} />;
+            return <I2cRow key={ch} label={ch < 5 ? `Channel ${ch}, charger ${ch + 1}` : `Channel ${ch}`} addrs={addrs} fails={scan.fails[ch]} expect={ch < 5 ? SENSOR_ADDRS : undefined} />;
           })}
-          {!scan.done && <div className="faint" style={{ marginTop: 6 }}>Still scanning…</div>}
         </div>
       )}
     </div>

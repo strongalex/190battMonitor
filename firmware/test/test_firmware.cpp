@@ -181,7 +181,7 @@ static void testEmptyRack() {
   freshRack();
   std::vector<std::string> lines = takeLines();
   CHECK(lastLine(lines, "tag,time,boot").size() > 0);
-  CHECK(lastLine(lines, "# fw").find("# fw,2.5.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(lines, "# fw").find("# fw,2.10.0,boot,1,clock,2026-11-15T09:00:0") == 0);
   CHECK(lastLine(lines, "# fw").find(",sess,0") != std::string::npos);
   CHECK_EQ(lastLine(lines, "# bays"), "# bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0");
   CHECK_EQ(lastLine(lines, "# order"), "# order,0,0");
@@ -218,6 +218,120 @@ static bool sawHardwareLights(uint32_t clockColor, uint32_t cardColor) {
     if (all) return true;
   }
   return false;
+}
+
+// share of the next secs seconds a bay spends showing a fault
+static double faultShare(int bay, int secs) {
+  int faulted = 0;
+  bool inFault = true;
+  for (int t = 0; t < secs * 4; t++) {
+    run(0.25);
+    for (const std::string &l : takeLines()) {
+      std::vector<std::string> f = split(l);
+      if (f.size() == 18 && f[0] == "E" && f[4] == std::to_string(bay)) inFault = f[7] == "FAULT";
+    }
+    faulted += inFault;
+  }
+  return faulted / (secs * 4.0);
+}
+
+static void testGlitches() {
+  freshRack();
+  sim.plug(9, 12.3, 2.0);
+  run(8);
+  takeLines();
+
+  // a read or two lost to noise does not flash the bar
+  sim.bay[8].sensorOk = false;
+  run(0.4);
+  sim.bay[8].sensorOk = true;
+  run(2);
+  std::vector<std::string> lines = takeLines();
+  CHECK(!sawState(lines, 9, "FAULT"));
+  CHECK(bar(9)[0] == 'Y');
+
+  // a sensor that answers its address but cannot be read faults, and the scan marks it
+  sim.bay[6].readsFail = true;  // bay 7: mux channel 1, bank 2
+  run(2);
+  CHECK(sawState(takeLines(), 7, "FAULT"));
+  send("D");
+  CHECK_EQ(lastLine(takeLines(), "# i2c,ch,1"), "# i2c,ch,1,40,41?,44");
+  sim.bay[6].readsFail = false;
+  run(8);
+  CHECK(field(takeLines(), 'E', 7, 7) != "FAULT");
+
+  // a slightly flaky sensor comes back from a fault and holds its reading
+  sim.bay[8].readsFail = true;  // bay 9: mux channel 3, bank 2
+  run(2);
+  CHECK(sawState(takeLines(), 9, "FAULT"));
+  sim.bay[8].readsFail = false;
+  sim.bay[8].failPct = 3;
+  CHECK(faultShare(9, 60) < 0.15);
+
+  // the scan says how flaky
+  sim.bay[8].failPct = 10;
+  send("D");
+  std::string ch3 = lastLine(takeLines(), "# i2c,ch,3");
+  CHECK(ch3.compare(0, 17, "# i2c,ch,3,40,41/") == 0 && ch3.substr(ch3.size() - 3) == ",44");
+  int pct = ch3.size() > 17 ? atoi(ch3.c_str() + 17) : -1;
+  CHECK(pct >= 5 && pct <= 60);
+}
+
+static void testBusClear() {
+  freshRack();
+  sim.plug(2, 12.6, 0);
+  run(30);
+  takeLines();
+
+  // a pod plugged in live leaves a chip holding SDA low
+  sim.sdaStuck = true;
+  run(3);
+  std::vector<std::string> lines = takeLines();
+  CHECK(countLines(lines, "# i2c,cleared") == 1);
+  CHECK(!sim.sdaStuck);
+  CHECK(!sawState(lines, 2, "FAULT"));
+
+  // a line shorted for good: no stream of messages, and the bays fault
+  sim.sdaStuck = true;
+  sim.stuckPulses = 0;
+  run(60);
+  lines = takeLines();
+  CHECK(countLines(lines, "# i2c,cleared") == 0);
+  CHECK(sawState(lines, 2, "FAULT"));
+  sim.sdaStuck = false;
+  run(30);
+  CHECK(field(takeLines(), 'E', 2, 7) != "FAULT");
+}
+
+static void testJammingPod() {
+  freshRack();
+  sim.plug(1, 12.3, 2.0);  // mux channel 0
+  sim.plug(5, 12.3, 2.0);  // mux channel 4
+  run(8);
+  takeLines();
+
+  // the channel 4 pod holds the bus after every read
+  sim.jamCh = 4;
+  run(40);
+  std::vector<std::string> lines = takeLines();
+  CHECK(sawState(lines, 5, "FAULT"));
+  CHECK(!sawState(lines, 1, "FAULT"));
+  CHECK(countLines(lines, "# i2c,cleared,ch,4") >= 2);
+  CHECK(countLines(lines, "# i2c,cleared,ch,4") <= 4);
+  int plain = 0;
+  for (const std::string &l : lines) plain += l == "# i2c,cleared";
+  CHECK(plain == 0);  // never left on the bus for the clock to trip over
+  CHECK(field(lines, 'E', 5, 1) != "");
+
+  // the scan says which channel did it
+  send("D");
+  lines = takeLines();
+  CHECK(countLines(lines, "# i2c,cleared,ch,4") == 1);
+  CHECK_EQ(lastLine(lines, "# i2c,ch,0"), "# i2c,ch,0,40,41,44");
+
+  sim.jamCh = -1;
+  run(25);
+  CHECK_EQ(field(takeLines(), 'E', 5, 7), "CHARGING");
 }
 
 static void testSensorMap() {
@@ -516,7 +630,7 @@ static void testCommands() {
   takeLines();
 
   send("?");
-  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.5.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.10.0,boot,1,clock,2026-11-15T09:00:0") == 0);
 
   send("T 2027-03-01 08:15:30");
   CHECK_EQ(lastLine(takeLines(), "# time"), "# time set,2027-03-01T08:15:30");
@@ -1313,6 +1427,9 @@ int main(int argc, char **argv) {
     {"clock and SD check", testHardwareCheck},
     {"I2C scan", testI2cScan},
     {"sensor to bay map", testSensorMap},
+    {"stuck I2C bus", testBusClear},
+    {"pod that jams the bus", testJammingPod},
+    {"read glitches", testGlitches},
     {"charger flash on removal", testRemovalFlash},
     {"bar direction", testBarDirection},
     {"commands", testCommands},

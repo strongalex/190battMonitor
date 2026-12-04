@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "2.5.0"
+#define FW_VERSION "2.10.0"
 
 // ---------- layout ----------
 const uint8_t NUM_CHARGERS = 5;
@@ -100,7 +100,9 @@ const uint8_t NUM_MARK_COLORS = sizeof(MARK_COLORS) / sizeof(MARK_COLORS[0]);
 // ---------- timing ----------
 const uint16_t SAMPLE_MS = 250;
 const uint16_t FRAME_MS = 50;
-const uint16_t RETRY_MS = 5000;
+const uint16_t RETRY_MS = 5000;          // a sensor showing a fault is tried again this often
+const uint8_t FAULT_AFTER = 3;            // failed reads in a row before a bay shows a fault, 1 to 3
+const uint32_t I2C_HZ = 50000;            // slower than standard, more forgiving on long pod cables
 const uint16_t RX_HOLD_MS = 80;           // no LED update this soon after a serial byte
 const uint32_t HOLD_DEFAULT_MS = 2000;
 const uint32_t HOLD_DETECT_MS = 4000;     // empty to red when a battery is plugged in

@@ -230,6 +230,24 @@ AdcControl &AdcControl::operator|=(uint8_t bits) {
 void digitalWrite(uint8_t pin, uint8_t value) {
   if (pin == 13) sim.led13 = value;
 }
+
+// The I2C pins, for the bus clear. A pin set to OUTPUT pulls low.
+void pinMode(uint8_t pin, uint8_t mode) {
+  bool out = mode == OUTPUT;
+  if (pin == SCL) {
+    if (sim.sclDriven && !out && sim.sdaStuck && sim.stuckPulses > 0 && --sim.stuckPulses == 0) sim.sdaStuck = false;
+    sim.sclDriven = out;
+  }
+  if (pin == SDA) sim.sdaDriven = out;
+}
+int digitalRead(uint8_t pin) {
+  if (pin == SDA) return sim.sdaStuck || sim.sdaDriven ? LOW : HIGH;
+  if (pin == SCL) return sim.sclDriven ? LOW : HIGH;
+  return HIGH;
+}
+void TwoWire::begin() {
+  sim.sclDriven = sim.sdaDriven = false;
+}
 void Adafruit_NeoPixel::clear() { memset(sim.pixels, 0, sizeof(sim.pixels)); }
 void Adafruit_NeoPixel::setBrightness(uint8_t b) { sim.brightness = b; }
 void Adafruit_NeoPixel::setPixelColor(uint16_t n, uint32_t c) {
@@ -242,6 +260,12 @@ static std::vector<uint8_t> tx;
 static std::deque<uint8_t> rx;
 static uint8_t muxMask = 0;
 static uint8_t regPtr = 0;
+
+static bool coin(int pct) {
+  static uint32_t seed = 12345;
+  seed = seed * 1664525u + 1013904223u;
+  return (int)((seed >> 16) % 100) < pct;
+}
 
 // bay index behind the current mux channel for an INA260 address, or -1
 static int inaIndex(uint8_t addr) {
@@ -262,6 +286,7 @@ void TwoWire::beginTransmission(uint8_t addr) {
 void TwoWire::write(uint8_t b) { tx.push_back(b); }
 
 uint8_t TwoWire::endTransmission(bool) {
+  if (sim.sdaStuck) return 4;
   if (txAddr == 0x70) {
     if (!sim.muxOk) return 2;
     if (!tx.empty()) muxMask = tx[0];
@@ -288,8 +313,17 @@ uint8_t TwoWire::endTransmission(bool) {
   return 0;
 }
 
+static void maybeJam() {
+  if (sim.jamCh >= 0 && (muxMask & (1 << sim.jamCh))) {
+    sim.sdaStuck = true;
+    sim.stuckPulses = 3;
+  }
+}
+
 uint8_t TwoWire::requestFrom(uint8_t addr, uint8_t n) {
   rx.clear();
+  if (sim.sdaStuck) return 0;
+  maybeJam();
   if (addr == 0x68) {
     if (!sim.rtcPresent) return 0;
     int c[6];
@@ -302,7 +336,8 @@ uint8_t TwoWire::requestFrom(uint8_t addr, uint8_t n) {
     return n;
   }
   int idx = inaIndex(addr);
-  if (idx < 0 || n != 2) return 0;
+  if (idx < 0 || n != 2 || sim.bay[idx].readsFail) return 0;
+  if (sim.bay[idx].failPct && coin(sim.bay[idx].failPct)) return 0;
   uint16_t val = 0;
   if (regPtr == 0xFE) val = 0x5449;
   else if (regPtr == 0x02) val = (uint16_t)(sim.bay[idx].v / LSB + 0.5);
