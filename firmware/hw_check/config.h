@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "2.10.0"
+#define FW_VERSION "2.11.0"
 
 // ---------- layout ----------
 const uint8_t NUM_CHARGERS = 5;
@@ -36,7 +36,7 @@ const uint8_t BAY_CHAIN_POS[NUM_SLOTS] = {
 // 1 if the DIN end of that bay's bar is at the top. Index = bay - 1.
 const uint8_t BAY_DIN_TOP[NUM_SLOTS] = {
   1, 1, 1, 1, 1,
-  0, 0, 0, 0, 0,
+  1, 1, 1, 1, 1,
   1, 1, 1, 1, 1
 };
 

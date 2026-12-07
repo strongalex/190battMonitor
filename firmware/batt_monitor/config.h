@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "2.10.0"
+#define FW_VERSION "2.11.0"
 
 // ---------- layout ----------
 const uint8_t NUM_CHARGERS = 5;
@@ -29,14 +29,14 @@ const uint8_t SENSOR_BAY[NUM_SLOTS] = {
 // Chain runs down col 1, up col 2, down col 3.
 const uint8_t BAY_CHAIN_POS[NUM_SLOTS] = {
   0, 1, 2, 3, 4,
-  9, 8, 7, 6, 5,
+  5, 6, 7, 8, 9,
   10, 11, 12, 13, 14
 };
 
 // 1 if the DIN end of that bay's bar is at the top. Index = bay - 1.
 const uint8_t BAY_DIN_TOP[NUM_SLOTS] = {
   1, 1, 1, 1, 1,
-  0, 0, 0, 0, 0,
+  1, 1, 1, 1, 1,
   1, 1, 1, 1, 1
 };
 

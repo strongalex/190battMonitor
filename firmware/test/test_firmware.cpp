@@ -181,7 +181,7 @@ static void testEmptyRack() {
   freshRack();
   std::vector<std::string> lines = takeLines();
   CHECK(lastLine(lines, "tag,time,boot").size() > 0);
-  CHECK(lastLine(lines, "# fw").find("# fw,2.10.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(lines, "# fw").find("# fw,2.11.0,boot,1,clock,2026-11-15T09:00:0") == 0);
   CHECK(lastLine(lines, "# fw").find(",sess,0") != std::string::npos);
   CHECK_EQ(lastLine(lines, "# bays"), "# bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0");
   CHECK_EQ(lastLine(lines, "# order"), "# order,0,0");
@@ -616,12 +616,12 @@ static void testFaults() {
 static void testBarDirection() {
   freshRack();
   sim.plug(1, 12.2, 3.0);  // column 1, data enters at the top
-  sim.plug(6, 12.2, 3.0);  // column 2, data enters at the bottom
+  sim.plug(6, 12.2, 3.0);  // column 2, also data in at the top
   run(8);
   CHECK_EQ(bar(1), "YYYYY...");
   CHECK_EQ(bar(6), "YYYYY...");
   CHECK(sim.pixels[0 * 8 + 7] != 0 && sim.pixels[0 * 8 + 0] == 0);
-  CHECK(sim.pixels[9 * 8 + 0] != 0 && sim.pixels[9 * 8 + 7] == 0);
+  CHECK(sim.pixels[9 * 8 + 7] != 0 && sim.pixels[9 * 8 + 0] == 0);
 }
 
 static void testCommands() {
@@ -630,7 +630,7 @@ static void testCommands() {
   takeLines();
 
   send("?");
-  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.10.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.11.0,boot,1,clock,2026-11-15T09:00:0") == 0);
 
   send("T 2027-03-01 08:15:30");
   CHECK_EQ(lastLine(takeLines(), "# time"), "# time set,2027-03-01T08:15:30");

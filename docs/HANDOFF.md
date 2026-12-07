@@ -7,7 +7,7 @@ Gompei Power is Team 190's pit battery system: the charge monitor on the rack an
 | Item | State |
 |---|---|
 | Electrical design | Hub built on the bench: Nano, mux, clock, OpenLog and lightbars. Four of five sensor pods built and reading on mux channels 0 to 3, with chargers and batteries on some. |
-| Firmware 2.10 | Compiles for the ATmega328P. Passes its simulated-rack tests. Running on the bench with four pods. Version history is in section 8. |
+| Firmware 2.11 | Compiles for the ATmega328P. Passes its simulated-rack tests. Running on the bench with four pods. Version history is in section 8. |
 | Desktop app | Used with the monitor over USB on the bench. Not yet used at a live event, so the Match13, Blue Alliance and Nexus links have only been tested against sample data. |
 | SD logging | Works. The last SD check reported no reply on D4, so check the TXO to D4 wire. |
 | Soak test | Not done yet. See the last commissioning step before leaving it to run unattended. |
@@ -161,7 +161,7 @@ Power is parallel. A 5 V and GND bus runs across the top of the rack, one riser 
 
 Data is a single daisy chain. It runs down column 1, up column 2, and down column 3. Each bar takes data in at DIN and passes it on from DOUT. The wiring sketch is on the Diagram tab of the cost sheet.
 
-Because column 2 is wired bottom to top, its bars are upside down relative to the others. The firmware corrects for that so every bar fills upward.
+Every bar is mounted the same way up, with DIN at the top. In column 2 the data still runs from the bottom bar up, so each bar's DOUT runs up to the top of the bar above it.
 
 A break in the data chain darkens every bar after the break. A power problem usually affects one bar.
 
@@ -219,6 +219,7 @@ The first boot of a new EEPROM layout clears what the monitor had stored: batter
 | 2.8 | A sensor coming back from a fault gets the same allowance |
 | 2.9 | Finds which pod holds the bus and keeps it off the bus. Mux switched off between rounds. |
 | 2.10 | The scan sets up and reads each sensor the way the monitor does |
+| 2.11 | Column 2 bars mounted right side up, like the others |
 
 **Clock and SD check**
 
