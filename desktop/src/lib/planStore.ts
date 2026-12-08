@@ -18,6 +18,14 @@ import { fetchNexus, NexusEvent, sampleNexus } from './nexus';
 
 export type OrderMode = 'list' | 'plan';
 
+/** When each service last answered with data, ms. */
+export interface ServiceTimes {
+  match13: number | null;
+  tba: number | null;
+  nexus: number | null;
+}
+const NO_TIMES: ServiceTimes = { match13: null, tba: null, nexus: null };
+
 export interface PlanState {
   mode: OrderMode;              // 'list' is the plain hand-built order, the default
   settings: PlanSettings;
@@ -30,6 +38,7 @@ export interface PlanState {
   tba: TbaEvent | null;
   nexus: NexusEvent | null;     // live queuing
   nexusAt: number | null;       // when the queue was last fetched
+  okAt: ServiceTimes;
   loadedAt: number | null;
   sample: boolean;              // showing the made-up event
   events: string[];             // the team's events this season
@@ -95,6 +104,7 @@ class PlanStore {
     tba: null,
     nexus: null,
     nexusAt: null,
+    okAt: NO_TIMES,
     loadedAt: null,
     sample: false,
     events: [],
@@ -247,6 +257,7 @@ class PlanStore {
       tba: tbaData ?? (quiet ? this.state.tba : null),
       nexus: nexusData ?? (quiet ? this.state.nexus : null),
       nexusAt: nexusData ? now : quiet ? this.state.nexusAt : null,
+      okAt: { match13: data ? now : this.state.okAt.match13, tba: tbaData ? now : this.state.okAt.tba, nexus: nexusData ? now : this.state.okAt.nexus },
       loadedAt: now,
       lastOk: now,
       offline: failures.length > 0,
@@ -298,7 +309,7 @@ class PlanStore {
   }
 
   async openSample() {
-    this.set({ sample: true, data: null, tba: null, nexus: null, nexusAt: null, events: [] });
+    this.set({ sample: true, data: null, tba: null, nexus: null, nexusAt: null, okAt: NO_TIMES, events: [] });
     await this.load(SAMPLE_EVENT);
   }
 
@@ -309,6 +320,7 @@ class PlanStore {
       tba: null,
       nexus: null,
       nexusAt: null,
+      okAt: NO_TIMES,
       loadedAt: null,
       lastOk: null,
       offline: false,
@@ -350,7 +362,7 @@ class PlanStore {
       // the queue moves faster than anything else, so it refreshes every tick
       try {
         const q = await this.fetchQueue(this.state.nexus?.eventKey ?? this.state.settings.eventKey, this.state.tba?.firstCode ?? null);
-        if (q) this.set({ nexus: q, nexusAt: Date.now() });
+        if (q) this.set({ nexus: q, nexusAt: Date.now(), okAt: { ...this.state.okAt, nexus: Date.now() } });
       } catch {
         // keep the last queue; it goes stale and the display says so
       }

@@ -1,5 +1,6 @@
 // Works out what a bay's lightbar is showing, the same way the firmware
 // draws it, so the screen matches the rack.
+import { patternCells } from './patterns';
 import { BayState, MARK_COLORS, QueueMark } from './protocol';
 
 export interface Pixel {
@@ -18,6 +19,8 @@ export const LIGHT = {
   purple: '#9a4dff',
   magenta: '#ff2dd1',
   white: '#ffffff',
+  patRed: '#8a2622',   // a battery's pattern on its empty bay, dimmer than a battery in it
+  patWhite: '#85858c',
 };
 
 /** Steady white on top: a cart backup. */
@@ -33,6 +36,7 @@ export interface BarInput {
   escalated?: boolean; // red for over five minutes, so it blinks
   alert?: boolean;     // match alert comet on this bar
   backup?: boolean;    // a cart backup sits in this bay
+  batt?: number;       // battery set to this bay, 0 = none
 }
 
 export const PIXELS = 8;
@@ -52,7 +56,9 @@ export function barPixels(b: BarInput): Pixel[] {
 
   switch (b.state) {
     case 'EMPTY':
-      px[0] = { color: LIGHT.empty };
+      // its battery is out, so the bar shows which one belongs here
+      if (b.batt) patternCells(b.batt).forEach((red, k) => { px[k] = { color: red ? LIGHT.patRed : LIGHT.patWhite }; });
+      else px[0] = { color: LIGHT.empty };
       break;
     case 'CHARGING': {
       const lit = Math.min(h, Math.max(1, Math.ceil((b.pct * h) / 75)));

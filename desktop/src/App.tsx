@@ -11,6 +11,7 @@ import { TvView } from './views/TvView';
 import { CardsView } from './views/CardsView';
 import { MilestoneToasts } from './components/MilestoneToasts';
 import { ReportView } from './views/ReportView';
+import { StickerSheet } from './views/StickerSheet';
 import { planStore } from './lib/planStore';
 import { load, save } from './lib/storage';
 
@@ -60,6 +61,7 @@ export function App() {
   };
   const [note, setNote] = useState<string | null>(null);
   const [report, setReport] = useState(false);
+  const [stickers, setStickers] = useState<number[] | null>(null);
 
   // pick the monitor and the event back up on launch, and the monitor whenever it is plugged in
   useEffect(() => {
@@ -119,7 +121,7 @@ export function App() {
         <div className="view">
           {page === 'rack' && (everConnected || state.conn !== 'off' ? <RackView state={state} /> : <Welcome />)}
           {page === 'order' && <OrderView state={state} />}
-          {page === 'batteries' && <BatteriesView state={state} onReport={() => setReport(true)} />}
+          {page === 'batteries' && <BatteriesView state={state} onReport={() => setReport(true)} onStickers={setStickers} />}
           {page === 'cards' && <CardsView state={state} />}
           {page === 'history' && <HistoryView state={state} notify={setNote} />}
           {page === 'monitor' && <MonitorView state={state} />}
@@ -128,6 +130,7 @@ export function App() {
       </main>
 
       {report && <ReportView state={state} onClose={() => setReport(false)} />}
+      {stickers && <StickerSheet state={state} ids={stickers} onClose={() => setStickers(null)} />}
 
       {state.portChoices && (
         <div className="scrim" role="dialog" aria-label="Choose a port">

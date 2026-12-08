@@ -181,7 +181,7 @@ static void testEmptyRack() {
   freshRack();
   std::vector<std::string> lines = takeLines();
   CHECK(lastLine(lines, "tag,time,boot").size() > 0);
-  CHECK(lastLine(lines, "# fw").find("# fw,2.11.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(lines, "# fw").find("# fw,2.13.0,boot,1,clock,2026-11-15T09:00:0") == 0);
   CHECK(lastLine(lines, "# fw").find(",sess,0") != std::string::npos);
   CHECK_EQ(lastLine(lines, "# bays"), "# bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0");
   CHECK_EQ(lastLine(lines, "# order"), "# order,0,0");
@@ -332,6 +332,27 @@ static void testJammingPod() {
   sim.jamCh = -1;
   run(25);
   CHECK_EQ(field(takeLines(), 'E', 5, 7), "CHARGING");
+}
+
+static void testBatteryPattern() {
+  freshRack();
+  send("A 5 1");
+  run(1);
+  CHECK_EQ(bar(5), "RRRWWWW.");  // battery 1 is out, its bay shows its pattern
+  send("A 6 2");
+  run(1);
+  CHECK_EQ(bar(6), "WWWWRRR.");
+  CHECK_EQ(bar(7), "W.......");  // nothing set to this bay
+  send("C 5 6");
+  run(1);
+  CHECK_EQ(bar(5), "RRRWWWWB");  // a mark keeps the top pixel
+  send("C 5 0");
+  sim.plug(5, 12.3, 2.0);
+  run(8);
+  CHECK(bar(5)[0] == 'Y');
+  sim.pull(5);
+  run(4);
+  CHECK_EQ(bar(5), "RRRWWWW.");
 }
 
 static void testSensorMap() {
@@ -630,7 +651,7 @@ static void testCommands() {
   takeLines();
 
   send("?");
-  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.11.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.13.0,boot,1,clock,2026-11-15T09:00:0") == 0);
 
   send("T 2027-03-01 08:15:30");
   CHECK_EQ(lastLine(takeLines(), "# time"), "# time set,2027-03-01T08:15:30");
@@ -662,7 +683,8 @@ static void testCommands() {
   send("C 4 99");  // no such color
   CHECK_EQ(bar(4), "W......R");
   send("C 0 5");
-  for (int bay = 1; bay <= 15; bay++) CHECK_EQ(bar(bay), "W......G");
+  for (int bay = 1; bay <= 14; bay++) CHECK_EQ(bar(bay), "W......G");
+  CHECK_EQ(bar(15), "RWRWWRWG");  // battery 250 is set to bay 15 and out
   send("C 0 0");
   CHECK_EQ(lastLine(takeLines(), "# marks"), "# marks,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0");
   CHECK_EQ(bar(4), "W.......");
@@ -890,10 +912,10 @@ static void testCartBackups() {
   CHECK_EQ(bar(2), "GGGGGGGR");
   send("C 2 0");
 
-  // pulled to the cart, the bay shows nothing special
+  // pulled to the cart, its bay shows its pattern and no backup light
   sim.pull(2);
   run(4);
-  CHECK_EQ(bar(2), "W.......");
+  CHECK_EQ(bar(2), "RWWRRRR.");
 
   // the light follows the battery to another bay
   send("A 5 12");
@@ -1428,6 +1450,7 @@ int main(int argc, char **argv) {
     {"I2C scan", testI2cScan},
     {"sensor to bay map", testSensorMap},
     {"stuck I2C bus", testBusClear},
+    {"battery patterns on empty bays", testBatteryPattern},
     {"pod that jams the bus", testJammingPod},
     {"read glitches", testGlitches},
     {"charger flash on removal", testRemovalFlash},

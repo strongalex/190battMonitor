@@ -41,3 +41,19 @@ describe('lightbar preview matches the firmware', () => {
     expect(bar({ mark: 8 })).toBe('GGGGGGGP'); // a manual purple mark looks the same as used
   });
 });
+
+describe('battery patterns', () => {
+  it('shows the battery set to an empty bay as its red and white pattern', () => {
+    const pat = (b: Partial<BarInput>) =>
+      barPixels({ state: 'EMPTY', pct: 0, q: '-', orderOn: false, mark: 0, identify: false, ...b })
+        .map((p) => (p.color === LIGHT.patRed ? 'R' : p.color === LIGHT.patWhite ? 'W' : p.color ? NAMES[p.color] ?? '?' : '.'))
+        .join('');
+    // the same as testBatteryPattern in firmware/test/test_firmware.cpp
+    expect(pat({ batt: 1 })).toBe('RRRWWWW.');
+    expect(pat({ batt: 2 })).toBe('WWWWRRR.');
+    expect(pat({ batt: 1, mark: 6 })).toBe('RRRWWWWB');
+    expect(pat({ batt: 250, mark: 5 })).toBe('RWRWWRWG');
+    expect(pat({ batt: 0 })).toBe('w.......');
+    expect(pat({ batt: 1, state: 'FULL', pct: 100 })).toBe('GGGGGGGG');
+  });
+});

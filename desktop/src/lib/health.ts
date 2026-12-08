@@ -11,6 +11,7 @@ export interface Battery {
   retired: boolean;
   created: string;
   tests?: LoadTest[];
+  sticker?: string;   // when its sticker was last printed, YYYY-MM-DD
 }
 
 /**

@@ -1,23 +1,26 @@
-// TV mode: a full-screen pit display. The layout and look follow PitFUSION
-// (github.com/mpking828/PitFUSION), rebuilt here with the rack and battery
-// information in the places that matter.
+// TV mode: a full-screen pit display. Tabs next to the logo switch between
+// the current match, the whole rack, the schedule and the rankings.
+import { CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from '../components/Logo';
-import { useEffect, useMemo, useRef, useState } from 'react';
 import { barInput, LedBar } from '../components/ui';
 import { BayDetails, HoverCard } from '../components/BayDetails';
 import { EventMatch, ourWinChance } from '../lib/eventInfo';
-import { batteryStats } from '../lib/health';
 import { describeState } from '../lib/lights';
-import { batteryLabel, bayOf, PitState } from '../lib/pit';
-import { batteryStrength } from '../lib/plan';
+import { batteryLabel, PitState } from '../lib/pit';
 import { eventFor, planStore, usePlan } from '../lib/planStore';
 import { NUM_BAYS } from '../lib/protocol';
 import { load, save } from '../lib/storage';
 import { embedUrl, parseStreamLink, Stream, watchUrl } from '../lib/streams';
 
-type Layout = 'stream' | 'rack';
 type Theme = '190' | 'pf';
-type Tab = 'rack' | 'batt' | 'rank' | 'alerts';
+type Tab = 'current' | 'rack' | 'schedule' | 'rankings';
+
+const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: 'current', label: 'Current', icon: 'M3 5h18v12H3zM8 21h8M12 17v4' },
+  { id: 'rack', label: 'Rack', icon: 'M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18' },
+  { id: 'schedule', label: 'Schedule', icon: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M8 14h3M8 17h3M13 14h3' },
+  { id: 'rankings', label: 'Rankings', icon: 'M4 20V12h4v8M10 20V6h4v14M16 20v-5h4v5' },
+];
 
 /** What extra numbers TV mode shows. Each can be switched off. */
 interface Show {
@@ -26,82 +29,8 @@ interface Show {
   xp: boolean;        // Match13 xP ratings
 }
 const SHOW_DEFAULT: Show = { win: true, forecast: true, xp: true };
-const COLS_DEFAULT = [47, 29, 24];   // column widths in percent: left, center, right
-const COL_MIN = 14;
 
 const pad = (n: number) => (n < 10 ? '0' + n : String(n));
-
-/**
- * The livestream, front and center like PitFUSION. Streams come from the
- * event's listing on The Blue Alliance, or a pasted link, saved per event.
- */
-function StreamPanel({ eventKey, listed }: { eventKey: string; listed: Stream[] }) {
-  const [custom, setCustom] = useState<Stream[]>(() => load<Stream[]>(`pit190.streams.${eventKey}`, []));
-  const [pick, setPick] = useState(0);
-  const [adding, setAdding] = useState(false);
-  const [link, setLink] = useState('');
-  const [bad, setBad] = useState(false);
-  useEffect(() => { setCustom(load<Stream[]>(`pit190.streams.${eventKey}`, [])); setPick(0); }, [eventKey]);
-  const all = [...listed, ...custom];
-  const s = all[Math.min(pick, all.length - 1)];
-  const desktop = !!window.pitShell;
-
-  const add = () => {
-    const found = parseStreamLink(link);
-    if (!found) { setBad(true); return; }
-    const next = [...custom.filter((c) => c.id !== found.id), found];
-    setCustom(next);
-    save(`pit190.streams.${eventKey}`, next);
-    setPick(listed.length + next.length - 1);
-    setAdding(false);
-    setLink('');
-    setBad(false);
-  };
-
-  return (
-    <div className="tv-stream">
-      <div className="tv-stream-bar">
-        <span className="tv-sec-lbl">Livestream{s ? ` — ${s.kind === 'youtube' ? 'YouTube' : 'Twitch'}` : ''}</span>
-        {all.length > 1 && !adding && (
-          <select className="tv-select" value={Math.min(pick, all.length - 1)} onChange={(e) => setPick(parseInt(e.target.value, 10))} aria-label="Stream">
-            {all.map((x, k) => <option key={`${x.kind}${x.id}`} value={k}>{x.label}</option>)}
-          </select>
-        )}
-        {!adding && <span style={{ flex: 1 }} />}
-        {adding ? (
-          <form className="tv-stream-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
-            <input className={`tv-input${bad ? ' bad' : ''}`} autoFocus placeholder="Paste a YouTube or Twitch link" value={link} onChange={(e) => { setLink(e.target.value); setBad(false); }} />
-            <button type="submit" className="tv-btn small">Add</button>
-            <button type="button" className="tv-btn small" onClick={() => setAdding(false)}>Cancel</button>
-          </form>
-        ) : (
-          <button type="button" className="tv-btn small" onClick={() => setAdding(true)}>Add a stream</button>
-        )}
-        {s && desktop && !adding && <button type="button" className="tv-btn small" onClick={() => window.pitShell?.openStream?.(watchUrl(s))}>Pop out</button>}
-      </div>
-      <div className="tv-stream-frame">
-        {!s ? (
-          <div className="tv-stream-none">
-            <b>No livestream yet</b>
-            <span>Streams listed for the event on The Blue Alliance show here. Or add a YouTube or Twitch link above.</span>
-          </div>
-        ) : s.kind === 'twitch' && desktop ? (
-          <div className="tv-stream-none">
-            <b>{s.label}</b>
-            <span>Twitch does not play inside apps, so it opens in a window of its own.</span>
-            <button type="button" className="tv-btn" onClick={() => window.pitShell?.openStream?.(watchUrl(s))}>Open the stream</button>
-          </div>
-        ) : (
-          <iframe key={`${s.kind}${s.id}`} src={embedUrl(s)} title="Livestream" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
-        )}
-      </div>
-    </div>
-  );
-}
-
-function clock(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-}
 
 function countdown(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -109,12 +38,87 @@ function countdown(ms: number): string {
   return h ? `${h}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
 }
 
-function Chips({ m, team }: { m: EventMatch; team: number }) {
+const at = (t: number | null) => (t ? new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '');
+
+/** Q44, P3-2, F1: short enough for the track under the stream. */
+function shortLabel(m: EventMatch): string {
+  const { level, set, num } = m.id;
+  if (level === 'qm') return `Q${num}`;
+  if (level === 'f') return `F${num}`;
+  if (level === 'sf') return `P${set}${num > 1 ? `-${num}` : ''}`;
+  return `${level.toUpperCase()}${set}-${num}`;
+}
+
+/** Streams listed for the event on The Blue Alliance, plus pasted links saved per event. */
+function useStreams(eventKey: string, listed: Stream[]) {
+  const [custom, setCustom] = useState<Stream[]>(() => load<Stream[]>(`pit190.streams.${eventKey}`, []));
+  const [pick, setPick] = useState(0);
+  useEffect(() => { setCustom(load<Stream[]>(`pit190.streams.${eventKey}`, [])); setPick(0); }, [eventKey]);
+  const all = [...listed, ...custom];
+  const index = Math.max(0, Math.min(pick, all.length - 1));
+  const add = (found: Stream) => {
+    const next = [...custom.filter((c) => c.id !== found.id), found];
+    setCustom(next);
+    save(`pit190.streams.${eventKey}`, next);
+    setPick(listed.length + next.length - 1);
+  };
+  return { all, index, current: all[index] as Stream | undefined, setPick, add };
+}
+
+function StreamFrame({ s }: { s: Stream | undefined }) {
+  const desktop = !!window.pitShell;
   return (
-    <div className="tv-chips">
-      {m.blue.map((t) => <span key={`b${t}`} className={`tv-chip blue${t === team ? ' me' : ''}`}>{t}</span>)}
-      {m.red.map((t) => <span key={`r${t}`} className={`tv-chip red${t === team ? ' me' : ''}`}>{t}</span>)}
-    </div>
+    <section className="tv-video" aria-label="Event livestream">
+      {!s ? (
+        <div className="tv-video-none">
+          <b>No livestream yet</b>
+          <span>Streams listed for the event on The Blue Alliance show here. Or add a YouTube or Twitch link at the bottom.</span>
+        </div>
+      ) : s.kind === 'twitch' && desktop ? (
+        <div className="tv-video-none">
+          <b>{s.label}</b>
+          <span>Twitch does not play inside apps, so it opens in a window of its own.</span>
+          <button type="button" className="tv-btn" onClick={() => window.pitShell?.openStream?.(watchUrl(s))}>Open the stream</button>
+        </div>
+      ) : (
+        <iframe key={`${s.kind}${s.id}`} src={embedUrl(s)} title="Livestream" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
+      )}
+    </section>
+  );
+}
+
+function StreamControls({ streams }: { streams: ReturnType<typeof useStreams> }) {
+  const [adding, setAdding] = useState(false);
+  const [link, setLink] = useState('');
+  const [bad, setBad] = useState(false);
+  const s = streams.current;
+  const add = () => {
+    const found = parseStreamLink(link);
+    if (!found) { setBad(true); return; }
+    streams.add(found);
+    setAdding(false);
+    setLink('');
+    setBad(false);
+  };
+  if (adding) {
+    return (
+      <form className="tv-stream-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <input className={`tv-input${bad ? ' bad' : ''}`} autoFocus placeholder="Paste a YouTube or Twitch link" value={link} onChange={(e) => { setLink(e.target.value); setBad(false); }} />
+        <button type="submit" className="tv-btn">Add</button>
+        <button type="button" className="tv-btn" onClick={() => setAdding(false)}>Cancel</button>
+      </form>
+    );
+  }
+  return (
+    <>
+      {streams.all.length > 1 && (
+        <select className="tv-select" value={streams.index} onChange={(e) => streams.setPick(parseInt(e.target.value, 10))} aria-label="Stream">
+          {streams.all.map((x, k) => <option key={`${x.kind}${x.id}`} value={k}>{x.label}</option>)}
+        </select>
+      )}
+      <button type="button" className="tv-btn" onClick={() => setAdding(true)}>Add a stream</button>
+      {s && window.pitShell && <button type="button" className="tv-btn" onClick={() => window.pitShell?.openStream?.(watchUrl(s))}>Pop out</button>}
+    </>
   );
 }
 
@@ -122,14 +126,14 @@ export function TvView({ state }: { state: PitState }) {
   const plan = usePlan();
   const [now, setNow] = useState(Date.now());
   const [big, setBig] = useState(() => load<boolean>('pit190.tvBig', false));
-  const [layout, setLayout] = useState<Layout>(() => (load<Layout>('pit190.tvLayout', 'stream') === 'rack' ? 'rack' : 'stream'));
   const [theme, setTheme] = useState<Theme>(() => (load<Theme>('pit190.tvTheme', '190') === 'pf' ? 'pf' : '190'));
-  const [tab, setTab] = useState<Tab>(() => (load<Layout>('pit190.tvLayout', 'stream') === 'rack' ? 'batt' : 'rack'));
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = load<Tab>('pit190.tvTab', 'current');
+    return TABS.some((x) => x.id === t) ? t : 'current';
+  });
   const [show, setShow] = useState<Show>(() => ({ ...SHOW_DEFAULT, ...load<Partial<Show>>('pit190.tvShow', {}) }));
   const [showMenu, setShowMenu] = useState(false);
-  const [cols, setCols] = useState<number[]>(() => load<number[]>(`pit190.tvCols.${load<Layout>('pit190.tvLayout', 'stream')}`, COLS_DEFAULT));
   const [dismissed, setDismissed] = useState<string[]>(() => load<string[]>('pit190.dismissed', []));
-  const mainRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
@@ -145,15 +149,13 @@ export function TvView({ state }: { state: PitState }) {
     return () => { clearInterval(t); document.removeEventListener('fullscreenchange', onFull); window.removeEventListener('keydown', onKey); };
   }, []);
 
-  // full screen only when asked; Esc leaves it
   const toggleFull = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void hostRef.current?.requestFullscreen().catch(() => undefined);
   };
 
   const info = useMemo(() => eventFor(plan, now), [plan, Math.floor(now / 15000)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const hasRanks = !!info?.rankings.length;
-
+  const streams = useStreams(info?.eventKey ?? '', plan.tba?.streams ?? []);
 
   // keep the match on the field near the top of the schedule, also when the screen changes size
   const onFieldKey = info?.onField?.key;
@@ -163,13 +165,14 @@ export function TvView({ state }: { state: PitState }) {
     const scroll = () => {
       const row = list.querySelector('[data-onfield="1"]') as HTMLElement | null;
       const prev = row?.previousElementSibling as HTMLElement | null;
-      if (row) list.scrollTo({ top: Math.max(0, (prev ?? row).offsetTop), behavior: 'smooth' }); // the list is the rows' offset parent
+      const head = list.querySelector('thead')?.offsetHeight ?? 0;
+      if (row) list.scrollTo({ top: Math.max(0, (prev ?? row).offsetTop - head), behavior: 'smooth' });
     };
     scroll();
     const ro = new ResizeObserver(scroll);
     ro.observe(list);
     return () => ro.disconnect();
-  }, [onFieldKey, layout]);
+  }, [onFieldKey, tab]);
 
   const next = info?.next ?? null;
   const toGo = next?.time ? next.time - now : null;
@@ -177,66 +180,38 @@ export function TvView({ state }: { state: PitState }) {
   const nextBattery = nextBay ? batteryLabel(state, nextBay) : null;
   const nextView = nextBay ? state.bays[nextBay - 1] : null;
   const live = state.conn === 'on';
-  const status = !live ? 'off' : plan.offline ? 'stale' : 'live';
   const backups = plan.settings.backups;
-  const onField = info?.onField;
-  const onDeck = info?.hasQueue ? info.onDeck ?? undefined : onField ? info?.matches[onField.index + 1] : undefined;
+  const onField = info?.onField ?? null;
+  const onDeck = info?.hasQueue ? info.onDeck ?? null : onField ? info?.matches[onField.index + 1] ?? null : null;
   const queuing = info?.nowQueuing ?? null;
   const ahead = next && onField ? next.index - onField.index : null;
   const then = next ? info?.ours.find((m) => !m.played && m.index > next.index) ?? null : null;
   const thenBay = then ? planStore.bayFor(then.key) : 0;
-  const myRank = info?.rankings.find((r) => r.team === team);
-  const upcoming = info?.ours.filter((m) => !m.played).slice(0, 6) ?? [];
-  const at = (t: number | null) => (t ? new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '');
+  const win = next && show.win ? ourWinChance(next) : null;
 
-  const strengths = useMemo(
-    () => state.catalog.filter((b) => !b.retired).map((b) => batteryStrength(b, state.sessions)).sort((a, b) => b.score - a.score),
-    [state.catalog, state.sessions],
-  );
+  // is each service answering? green when fresh, yellow when late, red when not answering
+  const ago = (t: number) => { const s = Math.round((now - t) / 1000); return s < 90 ? `${s} s ago` : `${Math.round(s / 60)} min ago`; };
+  const svc = (name: string, keyed: boolean | null, okAt: number | null, every: number) => {
+    if (!keyed) return { name, st: 'off', tip: `${name}: no key saved` };
+    if (!info) return { name, st: 'off', tip: `${name}: no event loaded` };
+    if (okAt && now - okAt < every * 3) return { name, st: 'ok', tip: `${name}: updated ${ago(okAt)}` };
+    return { name, st: okAt ? 'late' : 'down', tip: okAt ? `${name}: last update ${ago(okAt)}` : `${name}: no answer yet` };
+  };
+  const services = [
+    { name: 'Rack', st: live ? 'ok' : 'down', tip: live ? (state.demo ? 'Demo rack' : 'Rack connected') : 'Rack not connected' },
+    svc('Match13', plan.keySaved || plan.sample, plan.okAt.match13, 60000),
+    svc('TBA', plan.tbaKeySaved || plan.sample, plan.okAt.tba, 60000),
+    svc('Nexus', plan.nexusKeySaved || plan.sample, plan.okAt.nexus, 15000),
+  ];
 
+  const pickTab = (t: Tab) => { setTab(t); save('pit190.tvTab', t); };
   const toggleBig = () => { setBig(!big); save('pit190.tvBig', !big); };
-  const pickLayout = (l: Layout) => {
-    setLayout(l);
-    save('pit190.tvLayout', l);
-    setTab(l === 'stream' ? 'rack' : 'batt');
-    setCols(load<number[]>(`pit190.tvCols.${l}`, COLS_DEFAULT));
-  };
+  const pickTheme = (t: Theme) => { setTheme(t); save('pit190.tvTheme', t); };
   const toggleShow = (k: keyof Show) => {
-    const next = { ...show, [k]: !show[k] };
-    setShow(next);
-    save('pit190.tvShow', next);
+    const nextShow = { ...show, [k]: !show[k] };
+    setShow(nextShow);
+    save('pit190.tvShow', nextShow);
   };
-
-  // drag a divider to resize the columns; double-click it to reset
-  const startDrag = (which: 0 | 1) => (e: React.PointerEvent) => {
-    const main = mainRef.current;
-    if (!main) return;
-    e.preventDefault();
-    const box = main.getBoundingClientRect();
-    const start = cols;
-    const move = (ev: PointerEvent) => {
-      const pct = ((ev.clientX - box.left) / box.width) * 100;
-      const next = [...start];
-      if (which === 0) {
-        const a = Math.min(Math.max(pct, COL_MIN), start[0] + start[1] - COL_MIN);
-        next[0] = a;
-        next[1] = start[0] + start[1] - a;
-      } else {
-        const ab = Math.min(Math.max(pct, start[0] + COL_MIN), 100 - COL_MIN);
-        next[1] = ab - start[0];
-        next[2] = 100 - ab;
-      }
-      setCols(next);
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      setCols((c) => { save(`pit190.tvCols.${layout}`, c); return c; });
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-  const resetCols = () => { setCols(COLS_DEFAULT); save(`pit190.tvCols.${layout}`, COLS_DEFAULT); };
 
   // announcements and parts requests from Nexus, newest first, minus dismissed ones
   const notes = [
@@ -245,286 +220,297 @@ export function TvView({ state }: { state: PitState }) {
   ].sort((a, b) => (b.postedTime ?? 0) - (a.postedTime ?? 0));
   const fresh = notes.filter((n) => !dismissed.includes(n.id));
   const dismiss = (ids: string[]) => {
-    const next = [...new Set([...dismissed, ...ids])].slice(-300);
-    setDismissed(next);
-    save('pit190.dismissed', next);
+    const nextIds = [...new Set([...dismissed, ...ids])].slice(-300);
+    setDismissed(nextIds);
+    save('pit190.dismissed', nextIds);
   };
 
-  // the header countdown: to the queue call with Nexus, otherwise to the match
-  const cd: { label: string; value: string; urgent: boolean; dim?: boolean } | null = (() => {
+  // the big countdown: to the queue call with Nexus, otherwise to the match
+  const cd: { label: string; value: string; urgent: boolean; word?: boolean } | null = (() => {
     if (!next) return null;
     if (info?.hasQueue) {
-      if (next.status === 'Now queuing' || next.status === 'On deck') return { label: 'QUEUE NOW', value: next.status === 'On deck' ? 'ON DECK' : 'NOW', urgent: true };
+      if (next.status === 'On deck') return { label: 'Our match is', value: 'On deck', urgent: true, word: true };
+      if (next.status === 'Now queuing') return { label: 'Go to queuing', value: 'Now', urgent: true, word: true };
       if (next.queueTime) {
         const d = next.queueTime - now;
-        return d <= 0 ? { label: 'Queue now', value: 'NOW', urgent: true } : { label: 'Queue in', value: countdown(d), urgent: d < 5 * 60000 };
+        return d <= 0 ? { label: 'Go to queuing', value: 'Now', urgent: true, word: true } : { label: 'Queue in', value: countdown(d), urgent: d < 5 * 60000 };
       }
-      if (next.queueSoon) return { label: 'Next', value: 'Expected soon', urgent: false, dim: true };
+      if (next.queueSoon) return { label: 'Queuing', value: 'Soon', urgent: false, word: true };
     }
     if (toGo === null) return null;
-    return { label: toGo <= 0 ? 'Our match' : info?.hasTimes ? 'Our match in' : 'Our match in ≈', value: toGo <= 0 ? 'NOW' : countdown(toGo), urgent: toGo < 5 * 60000 };
+    if (toGo <= 0) return { label: 'Our match', value: 'Now', urgent: true, word: true };
+    return { label: info?.hasTimes ? 'Match in' : 'Match in about', value: countdown(toGo), urgent: toGo < 5 * 60000 };
   })();
-  const xpOf = (m: EventMatch, t: number) => (show.xp && m.xp[t] !== undefined ? Math.round(m.xp[t]) : null);
-  const xpSum = (m: EventMatch, side: number[]) => side.reduce((a, t) => a + (m.xp[t] ?? 0), 0);
-  const pickTheme = (t: Theme) => { setTheme(t); save('pit190.tvTheme', t); };
 
-  const rackGrid = (
-    <div className="tv-rack">
-      {Array.from({ length: NUM_BAYS }, (_, k) => k + 1).map((bay) => {
-        const v = state.bays[bay - 1];
-        const id = state.ids[bay - 1];
-        const text = describeState(v?.state ?? null, v?.pct ?? 0, v?.fullMin ?? 0);
-        const isNext = bay === nextBay && v?.state !== 'EMPTY';
-        return (
-          <HoverCard key={bay} className={`tv-bay${isNext ? ' next' : ''}${v?.state === 'EMPTY' ? ' empty' : ''}`} content={() => <BayDetails state={state} bay={bay} />}>
-            <LedBar input={barInput(state, bay)} />
-            <div className="tv-bay-body">
-              <div className="tv-bay-name">
-                <span>{id ? batteryLabel(state, bay) : '—'}</span>
-                {isNext && <span className="tv-tag next">NEXT</span>}
-                {id > 0 && backups.includes(id) && <span className="tv-tag">BACKUP</span>}
-              </div>
-              <div className="tv-bay-meta">
-                <span><span className="tv-bayword">BAY </span>{bay}</span>
-                <span className={`tv-st st-${text.tone}`}>{v?.state === 'CHARGING' || v?.state === 'TAPER' ? `${v.pct}%` : v?.state === 'IDLE' ? 'NOT CHG' : text.label.split(' · ')[0]}</span>
-              </div>
+  // the field from the match on it, with our next match always in view
+  const track = (() => {
+    if (!info || !onField) return [];
+    const list = info.matches.slice(onField.index, onField.index + 5);
+    if (next && next.index >= onField.index + 5) list[list.length - 1] = next;
+    return list;
+  })();
+  const trackStatus = (m: EventMatch) => {
+    const where = m.key === onField?.key ? 'On field' : m.key === onDeck?.key ? 'On deck' : queuing && m.key === queuing.key ? 'Queuing' : '';
+    return m.ours ? (where ? `${where}, ours` : 'Ours') : where;
+  };
+  const aheadText = !next ? '' : next.status === 'Now queuing' ? 'Queue now' : info?.hasQueue && info.paused ? info.breakName ?? 'Paused' : ahead === null ? '' : ahead <= 0 ? 'Ours is on' : `${ahead} to ours`;
+
+  const teamList = (m: EventMatch, side: number[]) => side.filter((t) => t !== team).map((t, k) => (
+    <span key={t}>{k > 0 && ', '}{t}{show.xp && m.xp[t] !== undefined && <small>{Math.round(m.xp[t])}</small>}</span>
+  ));
+
+  const current = (
+    <div className="tv-cur">
+      <div className="tv-cur-l">
+        <StreamFrame s={streams.current} />
+        <div className="tv-under">
+          <section className="tv-card tv-track" aria-labelledby="tv-field-h">
+            <div className="tv-card-head">
+              <h2 id="tv-field-h">On the field</h2>
+              <span className="tv-num tv-ahead">{aheadText}</span>
             </div>
-          </HoverCard>
-        );
-      })}
+            {track.length > 0 ? (
+              <ol style={{ '--n': track.length } as CSSProperties}>
+                {track.map((m) => {
+                  const look = m.key === onField?.key ? 'onfield' : m.ours ? `ours ${m.ours}` : trackStatus(m) ? 'soon' : '';
+                  return (
+                    <li key={m.key} className={look}>
+                      <span className="tv-stop" aria-hidden="true" />
+                      <span className="tv-num tv-stop-lbl">{shortLabel(m)}</span>
+                      <span className="tv-stop-st">{trackStatus(m) || ' '}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : (
+              <div className="tv-none">{!info ? 'Load an event on the Monitor screen.' : info.notStarted ? 'Matches have not started.' : 'No matches left.'}</div>
+            )}
+          </section>
+
+          <section className="tv-card tv-nexus" aria-labelledby="tv-nexus-h">
+            <div className="tv-card-head">
+              <h2 id="tv-nexus-h">From Nexus</h2>
+              {fresh.length > 0 && <span className="tv-new">{fresh.length} new</span>}
+              {fresh.length > 1 && <button type="button" className="tv-link" onClick={() => dismiss(fresh.map((n) => n.id))}>Dismiss all</button>}
+            </div>
+            {fresh.length === 0 ? (
+              <div className="tv-none">{!info?.hasQueue ? 'Announcements and parts requests come from Nexus.' : notes.length ? 'Nothing new.' : 'No announcements or parts requests.'}</div>
+            ) : (
+              <ul>
+                {fresh.map((n) => (
+                  <li key={n.id} className={n.kind}>
+                    <span className="tv-note-head">
+                      <b>{n.kind === 'parts' ? `Team ${n.team ?? '?'} needs` : 'Announcement'}</b>
+                      <span className="tv-num">{n.postedTime ? at(n.postedTime) : ''}</span>
+                      <button type="button" className="tv-x" aria-label="Dismiss" onClick={() => dismiss([n.id])}>✕</button>
+                    </span>
+                    <span className="tv-note-text">{n.text}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <div className="tv-cur-r">
+        <section className={`tv-match${next?.ours ? ` ${next.ours}` : ''}${cd?.urgent ? ' urgent' : ''}`} aria-labelledby="tv-next-h">
+          <div className="tv-match-head">
+            <h2 id="tv-next-h">Our next match</h2>
+            {win !== null && <span><b className="tv-num">{Math.round(win * 100)}%</b> to win</span>}
+          </div>
+          {next ? (
+            <>
+              <div className="tv-num tv-match-name">{next.label}</div>
+              {next.ours && (
+                <div className="tv-bumper">
+                  <svg viewBox="0 0 58 30" aria-hidden="true"><rect x="1.5" y="1.5" width="55" height="27" rx="8" fill="none" stroke="currentColor" strokeWidth="3" /><rect x="8" y="8" width="42" height="14" rx="3" fill="currentColor" /></svg>
+                  <span className="tv-num">{next.ours === 'red' ? 'Red bumpers' : 'Blue bumpers'}</span>
+                </div>
+              )}
+              <div className="tv-queue">
+                {cd ? (
+                  <>
+                    <span className="tv-queue-lbl">{cd.label}</span>
+                    <span className={`tv-num tv-queue-val${cd.word ? ' word' : ''}`}>{cd.value}</span>
+                  </>
+                ) : next.time ? <span className="tv-queue-lbl">About {at(next.time)}</span> : null}
+              </div>
+              <dl className="tv-teams">
+                <dt>With</dt>
+                <dd className="tv-num">{next.ours ? teamList(next, next.ours === 'red' ? next.red : next.blue) : '–'}</dd>
+                <dt>Against</dt>
+                <dd className="tv-num">{next.ours ? teamList(next, next.ours === 'red' ? next.blue : next.red) : '–'}</dd>
+                {show.forecast && next.ours && next.predRed !== null && next.predBlue !== null && (
+                  <>
+                    <dt>Forecast</dt>
+                    <dd className="tv-num">{Math.round(next.ours === 'red' ? next.predRed : next.predBlue)} to {Math.round(next.ours === 'red' ? next.predBlue : next.predRed)}</dd>
+                  </>
+                )}
+              </dl>
+            </>
+          ) : (
+            <div className="tv-num tv-match-name dim">{info ? 'No matches left' : 'No event loaded'}</div>
+          )}
+        </section>
+
+        <section className={`tv-card tv-batt${state.alertBay && state.alertBay === nextBay ? ' alerting' : ''}`} aria-labelledby="tv-batt-h">
+          {nextBay > 0 && nextBattery && <LedBar input={barInput(state, nextBay)} big />}
+          <div className="tv-batt-body">
+            <h2 id="tv-batt-h">Battery for {next ? next.label : 'the next match'}</h2>
+            {nextBay > 0 && nextBattery ? (
+              <>
+                <div className="tv-num tv-batt-name">{nextBattery}</div>
+                <div className="tv-batt-where">
+                  <span className="tv-num">Bay {nextBay}</span>
+                  {(() => {
+                    const d = describeState(nextView?.state ?? null, nextView?.pct ?? 0, nextView?.fullMin ?? 0);
+                    return <span><span className={`dot tone-${d.tone}`} />{d.label.replace(' · ', ', ')}</span>;
+                  })()}
+                </div>
+              </>
+            ) : (
+              <div className="tv-num tv-batt-name dim">{live ? 'Nothing lined up' : 'Rack not connected'}</div>
+            )}
+            {then && (
+              <div className="tv-then">
+                Then {then.label}
+                {then.ours && <><span className={`tv-swatch ${then.ours}`} aria-hidden="true" />{then.ours}</>}
+                {then.time ? `, ${then.timeIsEstimate ? 'about ' : ''}${at(then.time)}` : ''}
+                {thenBay > 0 && <>, battery <b className="tv-num">{batteryLabel(state, thenBay)}</b></>}
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+
+  const rack = (
+    <div className="tv-page">
+      <h2 className="tv-num tv-page-h">The rack</h2>
+      <div className="tv-rack">
+        {Array.from({ length: NUM_BAYS }, (_, k) => k + 1).map((bay) => {
+          const v = state.bays[bay - 1];
+          const id = state.ids[bay - 1];
+          const d = describeState(v?.state ?? null, v?.pct ?? 0, v?.fullMin ?? 0);
+          const out = id > 0 && v?.state === 'EMPTY';
+          const isNext = bay === nextBay && v?.state !== 'EMPTY';
+          return (
+            <HoverCard key={bay} className={`tv-bay${isNext ? ' next' : ''}${v?.state === 'EMPTY' ? ' empty' : ''}`} content={() => <BayDetails state={state} bay={bay} />}>
+              <LedBar input={barInput(state, bay)} />
+              <div className="tv-bay-body">
+                <div className="tv-bay-top">
+                  <span className="tv-num tv-bay-name">{id ? batteryLabel(state, bay) : 'No battery'}</span>
+                  <span className="tv-num tv-bay-no">Bay {bay}</span>
+                </div>
+                <div className="tv-bay-st">
+                  <span className={`dot tone-${out ? 'empty' : d.tone}`} />
+                  <span>{out ? 'Battery out' : d.label.replace(' · ', ', ')}</span>
+                  {isNext && <span className="tv-tag next">Use next</span>}
+                  {id > 0 && backups.includes(id) && <span className="tv-tag">Backup</span>}
+                </div>
+              </div>
+            </HoverCard>
+          );
+        })}
+      </div>
     </div>
   );
 
   const schedule = (
-    <div className="tv-list" ref={listRef}>
-      {info?.matches.map((m) => {
-        const isOnField = m.key === onField?.key;
-        const isDeck = m.key === onDeck?.key;
-        const bay = m.ours && !m.played ? planStore.bayFor(m.key) : 0;
-        const ourScore = m.ours === 'red' ? m.redScore : m.blueScore;
-        const theirScore = m.ours === 'red' ? m.blueScore : m.redScore;
-        return (
-          <div key={m.key} data-onfield={isOnField ? '1' : undefined}
-            className={`tv-row${m.ours ? ' ours' : ''}${m.played ? ' done' : ''}${isOnField ? ' onfield' : ''}`}>
-            <div className="tv-row-lbl">{m.label}</div>
-            <Chips m={m} team={team} />
-            <div className="tv-row-r">
-              {show.win && m.ours && !m.played && ourWinChance(m) !== null && <span className="tv-pct">{Math.round(ourWinChance(m)! * 100)}%</span>}
-              {m.ours && bay > 0 && <span className="tv-batt-chip">{batteryLabel(state, bay)}</span>}
-              {m.redScore !== null && m.blueScore !== null
-                ? <span className="tv-score"><span className="b">{m.blueScore}</span> – <span className="r">{m.redScore}</span></span>
-                : m.time && !isOnField && !isDeck && !(queuing && m.key === queuing.key) && <span className="tv-time">{new Date(m.time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>}
-              {m.ours && m.played && ourScore !== null && theirScore !== null && (
-                <span className={`tv-badge-sm ${ourScore > theirScore ? 'win' : ourScore < theirScore ? 'loss' : ''}`}>{ourScore > theirScore ? 'WIN' : ourScore < theirScore ? 'LOSS' : 'TIE'}</span>
-              )}
-              {m.played && !m.ours && <span className="tv-badge-sm">{m.assumed ? 'PLAYED?' : 'DONE'}</span>}
-              {isOnField && <span className="tv-badge-sm field">ON FIELD</span>}
-              {isDeck && <span className="tv-badge-sm deck">ON DECK</span>}
-              {queuing && m.key === queuing.key && <span className="tv-badge-sm queue">QUEUING</span>}
-            </div>
-          </div>
-        );
-      })}
-      {!info && <div className="tv-none">Load an event on the Monitor screen to see the schedule.</div>}
+    <div className="tv-page">
+      <h2 className="tv-num tv-page-h">Schedule</h2>
+      {info ? (
+        <div className="tv-scroll" ref={listRef}>
+          <table className="tv-table tv-sched">
+            <thead>
+              <tr><th scope="col">Match</th><th scope="col">Red</th><th scope="col">Blue</th><th scope="col">Time or score</th><th scope="col">Status</th></tr>
+            </thead>
+            <tbody>
+              {info.matches.map((m) => {
+                const isOnField = m.key === onField?.key;
+                const bay = m.ours && !m.played ? planStore.bayFor(m.key) : 0;
+                const p = m.ours && !m.played && show.win ? ourWinChance(m) : null;
+                const where = isOnField ? 'On field' : m.key === onDeck?.key ? 'On deck' : queuing && m.key === queuing.key ? 'Queuing' : m.played ? (m.assumed ? 'Played?' : 'Played') : '';
+                const parts = [where, m.ours && (where ? 'ours' : 'Ours'), bay > 0 && `battery ${batteryLabel(state, bay)}`, p !== null && `${Math.round(p * 100)}% to win`].filter(Boolean);
+                const st = parts.join(', ');
+                return (
+                  <tr key={m.key} data-onfield={isOnField ? '1' : undefined}
+                    className={`${m.ours ? `ours ${m.ours}` : ''}${m.played ? ' done' : ''}${isOnField ? ' onfield' : ''}`}>
+                    <td className="tv-num tv-sched-m">{shortLabel(m)}</td>
+                    <td className="tv-num"><span className="tv-swatch red" aria-hidden="true" />{m.red.map((t) => <span key={t} className={t === team ? 'me' : ''}>{t}</span>)}</td>
+                    <td className="tv-num"><span className="tv-swatch blue" aria-hidden="true" />{m.blue.map((t) => <span key={t} className={t === team ? 'me' : ''}>{t}</span>)}</td>
+                    <td className="tv-num">{m.redScore !== null && m.blueScore !== null ? `${m.redScore} to ${m.blueScore}` : m.time ? `${m.timeIsEstimate ? '≈ ' : ''}${at(m.time)}` : ''}</td>
+                    <td>{st ? st[0].toUpperCase() + st.slice(1) : ''}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : <div className="tv-none">Load an event on the Monitor screen to see the schedule.</div>}
     </div>
   );
 
-  const left = layout === 'stream'
-    ? <><StreamPanel eventKey={info?.eventKey ?? ''} listed={plan.tba?.streams ?? []} />{schedule}</>
-    : <><div className="tv-sec-lbl">The rack</div>{rackGrid}{schedule}</>;
+  const rankings = (
+    <div className="tv-page">
+      <h2 className="tv-num tv-page-h">Rankings</h2>
+      {info?.rankings.length ? (
+        <div className="tv-scroll">
+          <table className="tv-table tv-ranks">
+            <thead>
+              <tr><th scope="col">Rank</th><th scope="col">Team</th><th scope="col">Ranking score</th><th scope="col">Wins, losses, ties</th></tr>
+            </thead>
+            <tbody>
+              {info.rankings.map((r) => (
+                <tr key={r.team} className={r.team === team ? 'me' : ''}>
+                  <td className="tv-num">{r.rank}</td>
+                  <td className="tv-num">{r.team}</td>
+                  <td className="tv-num">{r.rp?.toFixed(2) ?? ''}</td>
+                  <td className="tv-num">{r.wins}-{r.losses}-{r.ties}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <div className="tv-none">{info ? 'Rankings show up once qualification matches are played.' : 'Load an event on the Monitor screen to see rankings.'}</div>}
+    </div>
+  );
 
   return (
     <div className="tv-host" ref={hostRef}>
-    <div className={`tv theme-${theme} layout-${layout}${big ? ' tv-big' : ''}${full ? ' tv-full' : ''}`}>
+    <div className={`tv theme-${theme}${big ? ' tv-big' : ''}${full ? ' tv-full' : ''}`}>
       <header className="tv-hdr">
-        <div className="tv-hdr-l">
-          <div className="tv-logo"><Logo className="tv-logo-mark" />GOMPEI<span className="acc">POWER</span></div>
-          <div className="tv-ev">{info?.name || 'No event loaded'}</div>
-        </div>
-        <div className="tv-hdr-c">
-          {next && cd && (
-            <div className={`tv-cd${cd.urgent ? ' urgent' : ''}`}>
-              <span className="tv-cd-lbl">{cd.label}</span>
-              <span className="tv-cd-match">{next.label}</span>
-              <span className={`tv-cd-val${cd.dim ? ' dim' : ''}`}>{cd.value}</span>
-            </div>
-          )}
-        </div>
-        <div className="tv-hdr-r">
-          {myRank && <div className="tv-rank">RANK <b>{myRank.rank}</b> · {myRank.wins}-{myRank.losses}-{myRank.ties}</div>}
-          <div className="tv-clk">{clock(now)}</div>
-          <div className="tv-team">#{team}</div>
-          <div className={`tv-live ${status}`}><span className="dot" />{status === 'live' ? 'Live' : status === 'stale' ? 'Offline' : 'No rack'}</div>
-        </div>
+        <div className="tv-logo"><Logo className="tv-logo-mark" />GOMPEI<span className="acc">POWER</span></div>
+        <nav className="tv-tabs" aria-label="TV views">
+          {TABS.map((t) => (
+            <button key={t.id} type="button" className={tab === t.id ? 'on' : ''} aria-pressed={tab === t.id} onClick={() => pickTab(t.id)}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d={t.icon} /></svg>
+              {t.label}
+              {t.id === 'current' && tab !== 'current' && fresh.length > 0 && <span className="tv-count">{fresh.length}</span>}
+            </button>
+          ))}
+        </nav>
+        <div className="tv-ev">{info?.name || 'No event loaded'}</div>
+        <ul className="tv-svcs" aria-label="Connections">
+          {services.map((s) => <li key={s.name} className={s.st} title={s.tip}><span className="dot" />{s.name}</li>)}
+        </ul>
+        <div className="tv-num tv-clk">{at(now)}</div>
       </header>
 
-      <main className="tv-main" ref={mainRef} style={{ gridTemplateColumns: cols.map((c) => `minmax(0, ${c}fr)`).join(' ') }}>
-        <div className="tv-split" style={{ left: `${cols[0]}%` }} onPointerDown={startDrag(0)} onDoubleClick={resetCols} title="Drag to resize, double-click to reset" />
-        <div className="tv-split" style={{ left: `${cols[0] + cols[1]}%` }} onPointerDown={startDrag(1)} onDoubleClick={resetCols} title="Drag to resize, double-click to reset" />
-        <section className="tv-left">
-          {left}
-        </section>
-
-        <section className="tv-center">
-          <div className="tv-sec-lbl">Your next match</div>
-          {next ? (
-            <>
-              <div className="tv-next">{next.label}</div>
-              <div className="tv-next-sub">
-                {next.queued ? 'Queued' : next.queueTime ? `Est. queue ${at(next.queueTime)}` : next.queueSoon ? 'Queue expected soon' : next.time ? `${next.timeIsEstimate ? 'About ' : 'Est. '}${at(next.time)}` : ''}
-                {show.win && ourWinChance(next) !== null && ` · ${Math.round(ourWinChance(next)! * 100)}% to win`}
-                {show.forecast && next.predRed !== null && next.predBlue !== null && ` · forecast ${Math.round(next.ours === 'red' ? next.predRed : next.predBlue)}–${Math.round(next.ours === 'red' ? next.predBlue : next.predRed)}`}
-              </div>
-              <div className="tv-alli">
-                <div className="tv-alli-box blue">
-                  <div className="tv-alli-lbl">BLUE</div>
-                  {next.blue.map((t) => <div key={t} className={`tv-alli-team${t === team ? ' me' : ''}`}>{t}{xpOf(next, t) !== null && <small>{xpOf(next, t)}</small>}</div>)}
-                  {show.xp && Object.keys(next.xp).length > 0 && <div className="tv-alli-xp">xP {Math.round(xpSum(next, next.blue))}</div>}
-                </div>
-                <div className="tv-vs">vs</div>
-                <div className="tv-alli-box red">
-                  <div className="tv-alli-lbl">RED</div>
-                  {next.red.map((t) => <div key={t} className={`tv-alli-team${t === team ? ' me' : ''}`}>{t}{xpOf(next, t) !== null && <small>{xpOf(next, t)}</small>}</div>)}
-                  {show.xp && Object.keys(next.xp).length > 0 && <div className="tv-alli-xp">xP {Math.round(xpSum(next, next.red))}</div>}
-                </div>
-              </div>
-              <div className="tv-strip">
-                <div><span>ON FIELD</span><b>{onField?.label ?? (info?.notStarted ? 'Not started' : '—')}</b></div>
-                <div><span>ON DECK</span><b>{onDeck?.label ?? '—'}</b></div>
-                {info?.hasQueue
-                  ? <div><span>QUEUING</span><b className={info.paused ? 'paused' : ''}>{queuing?.label ?? (info.notStarted ? 'Not started' : info.breakName ? info.breakName : 'Paused')}</b></div>
-                  : <div><span>US IN</span><b>{ahead === null ? '—' : ahead <= 0 ? 'NOW' : `${ahead} match${ahead === 1 ? '' : 'es'}`}</b></div>}
-              </div>
-            </>
-          ) : (
-            <div className="tv-next small">{info ? 'No matches left' : 'No event'}</div>
-          )}
-
-          <div className={`tv-battery${nextBattery ? '' : ' none'}${state.alertBay && state.alertBay === nextBay ? ' alerting' : ''}`}>
-            <div className="tv-sec-lbl">Battery for {next ? 'this match' : 'the next match'}</div>
-            {nextBay && nextBattery ? (
-              <div className="tv-battery-body">
-                <LedBar input={barInput(state, nextBay)} big />
-                <div>
-                  <div className="tv-battery-name">{nextBattery}</div>
-                  <div className="tv-battery-sub">
-                    BAY {nextBay} · {describeState(nextView?.state ?? null, nextView?.pct ?? 0, 0).label.toUpperCase()}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="tv-battery-name dim">{live ? 'Nothing lined up' : 'Rack not connected'}</div>
-            )}
-          </div>
-
-          {next?.ours && (
-            <div className={`tv-bumper ${next.ours}`}>
-              Your bumper color: <b>{next.ours === 'red' ? 'RED' : 'BLUE'}</b>
-            </div>
-          )}
-
-          {then && (
-            <div className="tv-then">
-              <div className="tv-sec-lbl">Then</div>
-              <div className="tv-then-row">
-                <b>{then.label}</b>
-                <span className={`tv-then-side ${then.ours}`}>{then.ours === 'red' ? 'RED' : 'BLUE'}</span>
-                <span>{then.time ? `${then.timeIsEstimate ? '≈ ' : ''}${at(then.time)}` : ''}</span>
-                {show.win && ourWinChance(then) !== null && <span>{Math.round(ourWinChance(then)! * 100)}% to win</span>}
-                <span className="tv-then-batt">{thenBay ? batteryLabel(state, thenBay) : ''}</span>
-              </div>
-            </div>
-          )}
-        </section>
-
-        <section className="tv-right">
-          <div className="tv-tabs">
-            {layout === 'stream' && <button type="button" className={tab === 'rack' ? 'on' : ''} onClick={() => setTab('rack')}>Rack</button>}
-            <button type="button" className={tab === 'batt' ? 'on' : ''} onClick={() => setTab('batt')}>Batteries</button>
-            <button type="button" className={tab === 'rank' ? 'on' : ''} disabled={!hasRanks} onClick={() => setTab('rank')}>Ranks</button>
-            <button type="button" className={`${tab === 'alerts' ? 'on' : ''}${fresh.length ? ' has-new' : ''}`} onClick={() => setTab('alerts')}>
-              Alerts{fresh.length > 0 && <span className="tv-count">{fresh.length}</span>}
-            </button>
-          </div>
-          {tab === 'alerts' ? (
-            <div className="tv-alerts">
-              {fresh.length > 1 && <div className="tv-alerts-bar"><button type="button" className="tv-btn small" onClick={() => dismiss(fresh.map((n) => n.id))}>Dismiss all</button></div>}
-              {notes.length === 0 && <div className="tv-none">{info?.hasQueue ? 'No announcements or parts requests.' : 'Announcements and parts requests come from Nexus.'}</div>}
-              {notes.map((n) => {
-                const gone = dismissed.includes(n.id);
-                return (
-                  <div key={n.id} className={`tv-note-card ${n.kind}${gone ? ' gone' : ''}`}>
-                    <div className="tv-note-head">
-                      <b>{n.kind === 'parts' ? `Team ${n.team ?? '?'} needs` : 'Announcement'}</b>
-                      <span>{n.postedTime ? at(n.postedTime) : ''}</span>
-                      {!gone && <button type="button" className="tv-x" aria-label="Dismiss" onClick={() => dismiss([n.id])}>✕</button>}
-                    </div>
-                    <div className="tv-note-text">{n.text}</div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : tab === 'rack' && layout === 'stream' ? (
-            <div className="tv-rack-side">
-              {rackGrid}
-              {upcoming.length > 0 && (
-                <div className="tv-upnext">
-                  <div className="tv-sec-lbl">Our next matches</div>
-                  {upcoming.map((m) => {
-                    const bay = planStore.bayFor(m.key);
-                    const p = show.win ? ourWinChance(m) : null;
-                    return (
-                      <div key={m.key} className="tv-up-row">
-                        <b>{m.label}</b>
-                        <span className={`tv-then-side ${m.ours}`}>{m.ours === 'red' ? 'R' : 'B'}</span>
-                        <span>{m.time ? `${m.timeIsEstimate ? '≈' : ''}${at(m.time)}` : ''}</span>
-                        <span>{p !== null ? `${Math.round(p * 100)}%` : ''}</span>
-                        <span className="tv-then-batt">{bay ? batteryLabel(state, bay) : ''}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          ) : tab === 'rank' && hasRanks ? (
-            <div className="tv-table">
-              <div className="tv-th"><span>#</span><span>TEAM</span><span>W-L-T</span><span>RP</span></div>
-              {info!.rankings.map((r) => (
-                <div key={r.team} className={`tv-tr${r.team === team ? ' me' : ''}`}>
-                  <span>{r.rank}</span><span>{r.team}</span><span>{r.wins}-{r.losses}-{r.ties}</span><span>{r.rp?.toFixed(2) ?? ''}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="tv-table">
-              <div className="tv-th batt"><span>BATTERY</span><span>WHERE</span><span>STR</span></div>
-              {strengths.map((b) => {
-                const bay = bayOf(state, b.id);
-                const v = bay ? state.bays[bay - 1] : null;
-                const level = batteryStats(state.catalog.find((x) => x.id === b.id)!, state.sessions).level;
-                return (
-                  <div key={b.id} className={`tv-tr batt${bay === nextBay && bay ? ' me' : ''}`}>
-                    <span><i className={`dot level-${level}`} />{b.name}{backups.includes(b.id) && <em> · backup</em>}</span>
-                    <span className="dim">{bay ? `Bay ${bay} · ${v?.state === 'CHARGING' || v?.state === 'TAPER' ? `${v.pct}%` : describeState(v?.state ?? null, 0, 0).label.split(' · ')[0]}` : backups.includes(b.id) ? 'On cart' : 'Out'}</span>
-                    <span>{b.score}</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+      <main className="tv-main">
+        {tab === 'current' ? current : tab === 'rack' ? rack : tab === 'schedule' ? schedule : rankings}
       </main>
 
       <footer className="tv-ftr">
-        <span className="tv-ver">GOMPEI POWER</span>
         <span className="tv-note">
           {plan.offline && (plan.data || plan.tba || plan.nexus) ? 'No internet: showing saved data · ' : ''}
           {info
             ? `${[info.hasForecast && 'Match13', plan.tba && 'The Blue Alliance', plan.nexus && 'Nexus'].filter(Boolean).join(' + ')} · ${plan.nexus ? 'queue every 15 s, the rest every minute' : 'refreshes every minute'}`
             : 'No event loaded'}
-          {' · Layout after PitFUSION'}
         </span>
-        <button type="button" className="tv-btn" onClick={() => pickLayout(layout === 'stream' ? 'rack' : 'stream')}>{layout === 'stream' ? 'Rack view' : 'Stream view'}</button>
+        {tab === 'current' && <StreamControls streams={streams} />}
         <button type="button" className="tv-btn" onClick={() => pickTheme(theme === '190' ? 'pf' : '190')}>{theme === '190' ? 'PitFUSION colors' : '190 colors'}</button>
         <div className="tv-menu-wrap">
           <button type="button" className={`tv-btn${showMenu ? ' on' : ''}`} onClick={() => setShowMenu(!showMenu)} aria-expanded={showMenu}>Show…</button>

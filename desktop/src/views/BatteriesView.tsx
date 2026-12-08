@@ -6,6 +6,8 @@ import { bayOf, pit, PitState } from '../lib/pit';
 import { NUM_BAYS } from '../lib/protocol';
 import { runsFor, usePlan } from '../lib/planStore';
 import { MatchRunsTable, SessionTable } from '../components/tables';
+import { Sticker } from '../components/Sticker';
+import { patternTwins } from '../lib/patterns';
 
 function points(sessions: StoredSession[], pick: (s: StoredSession) => number): ChartPoint[] {
   const timed = sessions.every((s) => s.end);
@@ -77,7 +79,22 @@ function LoadTests({ battery }: { battery: Battery }) {
   );
 }
 
-function Detail({ state, battery }: { state: PitState; battery: Battery }) {
+// The battery's sticker, small, beside its fields
+function StickerMini({ state, battery, onStickers }: { state: PitState; battery: Battery; onStickers: (ids: number[]) => void }) {
+  const twins = patternTwins(battery.id, state.catalog.map((b) => b.id)).map((id) => state.catalog.find((b) => b.id === id)?.name ?? `No. ${id}`);
+  return (
+    <div className="sticker-mini">
+      <div className="sticker-preview" title="While this battery is out, its bay shows this red and white pattern">
+        <Sticker battery={battery} side="96px" />
+      </div>
+      <button type="button" className="btn small" onClick={() => onStickers([battery.id])}><Icon name="print" size={12} />Print sticker</button>
+      <span className="faint">{battery.sticker ? `Printed ${battery.sticker}` : 'Not printed yet'}</span>
+      {twins.length > 0 && <span className="warn-text" title="Patterns repeat after battery No. 112">Same pattern as {twins.join(', ')}</span>}
+    </div>
+  );
+}
+
+function Detail({ state, battery, onStickers }: { state: PitState; battery: Battery; onStickers: (ids: number[]) => void }) {
   const stats = batteryStats(battery, state.sessions);
   const plan = usePlan();
   const runs = runsFor(plan, state).filter((r) => r.batt === battery.id);
@@ -89,29 +106,34 @@ function Detail({ state, battery }: { state: PitState; battery: Battery }) {
   return (
     <div className="detail">
       <div className="card pad stack">
-        <div className="form-grid">
-          <label className="field"><span>Name</span>
-            <input className="input" value={battery.name} onChange={(e) => pit.updateBattery(battery.id, { name: e.target.value })} />
-          </label>
-          <label className="field"><span>In service since</span>
-            <input className="input num" type="number" min={2000} max={2100} value={battery.year ?? ''}
-              onChange={(e) => pit.updateBattery(battery.id, { year: e.target.value ? parseInt(e.target.value, 10) : null })} />
-          </label>
-          <label className="field"><span>Where it is</span>
-            <select className="select" value={bay} disabled={!on}
-              onChange={(e) => { const to = parseInt(e.target.value, 10); void (to ? pit.assign(to, battery.id) : pit.assign(bay, 0)); }}>
-              <option value={0}>Not in the rack</option>
-              {Array.from({ length: NUM_BAYS }, (_, k) => k + 1).map((b) => {
-                const other = state.ids[b - 1] && state.ids[b - 1] !== battery.id ? state.catalog.find((x) => x.id === state.ids[b - 1])?.name ?? `#${state.ids[b - 1]}` : '';
-                return <option key={b} value={b}>Bay {b}{other ? ` — replaces ${other}` : ''}</option>;
-              })}
-            </select>
-          </label>
+        <div className="detail-head">
+          <div className="stack">
+            <div className="form-grid">
+              <label className="field"><span>Name</span>
+                <input className="input" value={battery.name} onChange={(e) => pit.updateBattery(battery.id, { name: e.target.value })} />
+              </label>
+              <label className="field"><span>In service since</span>
+                <input className="input num" type="number" min={2000} max={2100} value={battery.year ?? ''}
+                  onChange={(e) => pit.updateBattery(battery.id, { year: e.target.value ? parseInt(e.target.value, 10) : null })} />
+              </label>
+              <label className="field"><span>Where it is</span>
+                <select className="select" value={bay} disabled={!on}
+                  onChange={(e) => { const to = parseInt(e.target.value, 10); void (to ? pit.assign(to, battery.id) : pit.assign(bay, 0)); }}>
+                  <option value={0}>Not in the rack</option>
+                  {Array.from({ length: NUM_BAYS }, (_, k) => k + 1).map((b) => {
+                    const other = state.ids[b - 1] && state.ids[b - 1] !== battery.id ? state.catalog.find((x) => x.id === state.ids[b - 1])?.name ?? `#${state.ids[b - 1]}` : '';
+                    return <option key={b} value={b}>Bay {b}{other ? ` — replaces ${other}` : ''}</option>;
+                  })}
+                </select>
+              </label>
+            </div>
+            <label className="field"><span>Notes</span>
+              <textarea className="textarea" value={battery.notes} placeholder="Load test results, quirks, where it lives"
+                onChange={(e) => pit.updateBattery(battery.id, { notes: e.target.value })} />
+            </label>
+          </div>
+          <StickerMini state={state} battery={battery} onStickers={onStickers} />
         </div>
-        <label className="field"><span>Notes</span>
-          <textarea className="textarea" value={battery.notes} placeholder="Load test results, quirks, where it lives"
-            onChange={(e) => pit.updateBattery(battery.id, { notes: e.target.value })} />
-        </label>
         <div className="row">
           <span className="chip accent">ID {battery.id}</span>
           {isBackup && <span className="chip">Cart backup</span>}
@@ -178,7 +200,7 @@ function Detail({ state, battery }: { state: PitState; battery: Battery }) {
   );
 }
 
-export function BatteriesView({ state, onReport }: { state: PitState; onReport: () => void }) {
+export function BatteriesView({ state, onReport, onStickers }: { state: PitState; onReport: () => void; onStickers: (ids: number[]) => void }) {
   const [selected, setSelected] = useState<number>(0);
   const [showRetired, setShowRetired] = useState(false);
   const list = state.catalog.filter((b) => showRetired || !b.retired || b.id === selected);
@@ -190,6 +212,8 @@ export function BatteriesView({ state, onReport }: { state: PitState; onReport: 
 
   // batteries the monitor knows about that the catalog does not
   const strangers = [...new Set(state.ids.filter((id) => id && !state.catalog.some((b) => b.id === id)))];
+  const inService = state.catalog.filter((b) => !b.retired);
+  const unprinted = inService.filter((b) => !b.sticker);
 
   return (
     <>
@@ -204,6 +228,10 @@ export function BatteriesView({ state, onReport }: { state: PitState; onReport: 
             <button type="button" className="btn" onClick={() => setShowRetired(!showRetired)}>{showRetired ? 'Hide retired' : 'Show retired'}</button>
           )}
           <button type="button" className="btn" disabled={!state.catalog.length} onClick={onReport}><Icon name="print" size={14} />Season report</button>
+          <button type="button" className="btn" disabled={!inService.length}
+            onClick={() => onStickers((unprinted.length ? unprinted : inService).map((b) => b.id))}>
+            <Icon name="print" size={14} />{unprinted.length ? `Print new stickers (${unprinted.length})` : 'Print all stickers'}
+          </button>
           <button type="button" className="btn primary" onClick={() => { const b = pit.addBattery(); if (b) setSelected(b.id); }}><Icon name="plus" size={14} />New battery</button>
         </div>
       </div>
@@ -237,7 +265,7 @@ export function BatteriesView({ state, onReport }: { state: PitState; onReport: 
               );
             })}
           </div>
-          {current ? <Detail state={state} battery={current} /> : <div className="card empty-note">Pick a battery.</div>}
+          {current ? <Detail state={state} battery={current} onStickers={onStickers} /> : <div className="card empty-note">Pick a battery.</div>}
         </div>
       )}
     </>

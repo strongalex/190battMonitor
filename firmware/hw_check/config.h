@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "2.11.0"
+#define FW_VERSION "2.13.0"
 
 // ---------- layout ----------
 const uint8_t NUM_CHARGERS = 5;
@@ -72,6 +72,8 @@ const uint8_t PCT_TAPER = 75;   // percent where the bar switches from meter to 
 
 // ---------- colors, 0xRRGGBB ----------
 const uint32_t COL_EMPTY = 0x0C0C0C;  // one dim pixel, bay is alive
+const uint32_t COL_PAT_RED = 0x480000;    // an empty bay shows its battery's pattern in these,
+const uint32_t COL_PAT_WHITE = 0x282828;  // dimmer than a bay with a battery in it
 const uint32_t COL_IDLE  = 0xFF0000;  // battery in, not charging
 const uint32_t COL_METER = 0xFF9600;  // yellow charge meter
 const uint32_t COL_TAPER = 0xFF3C00;  // orange, current is tapering

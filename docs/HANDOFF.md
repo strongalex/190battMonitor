@@ -7,7 +7,7 @@ Gompei Power is Team 190's pit battery system: the charge monitor on the rack an
 | Item | State |
 |---|---|
 | Electrical design | Hub built on the bench: Nano, mux, clock, OpenLog and lightbars. Four of five sensor pods built and reading on mux channels 0 to 3, with chargers and batteries on some. |
-| Firmware 2.11 | Compiles for the ATmega328P. Passes its simulated-rack tests. Running on the bench with four pods. Version history is in section 8. |
+| Firmware 2.13 | Compiles for the ATmega328P. Passes its simulated-rack tests. Running on the bench with four pods. Version history is in section 8. |
 | Desktop app | Used with the monitor over USB on the bench. Not yet used at a live event, so the Match13, Blue Alliance and Nexus links have only been tested against sample data. |
 | SD logging | Works. The last SD check reported no reply on D4, so check the TXO to D4 wire. |
 | Soak test | Not done yet. See the last commissioning step before leaving it to run unattended. |
@@ -37,7 +37,8 @@ An INA260 sensor sits in the positive wire between each charger bank and its bat
 
 | Phase | Current | Voltage | Lightbar | Log state |
 |---|---|---|---|---|
-| No battery | Zero | Near zero | One dim white pixel | EMPTY |
+| No battery, none set to the bay | Zero | Near zero | One dim white pixel | EMPTY |
+| Its battery is out | Zero | Near zero | That battery's red and white pattern on the lower seven pixels, dimmer than usual | EMPTY |
 | Not charging | Under 0.3 A | Battery present but under 12.7 V | All red, blinking after five minutes | IDLE |
 | Bulk charge | Near 5 A | Rising from 12 V toward 14.4 V | Yellow meter filling up, top pixel blinking | CHARGING |
 | Absorption | Tapering toward zero | Held near 14.4 V | Whole bar slow-blinking orange | TAPER |
@@ -189,6 +190,8 @@ Three tables in `firmware/batt_monitor/config.h` tie the electronics to the bays
 
 The monitor cannot tell batteries apart. It knows a battery by the bay it sits in. The desktop app tells it which battery that is, and from then on the monitor assumes whatever comes back to that bay is the same battery. Return each battery to its own bay, or update the bay in the app when you move one.
 
+To help with that, every battery has its own pattern of red and white lights. While a battery is out, its bay shows that pattern on the lower seven pixels of the bar. The pattern is dimmer than the lights of a bay with a battery in it. The battery's sticker shows the same pattern (see Battery stickers in section 10). Match the sticker to the bar to find its bay. The pattern comes from the battery's number, from one table that the firmware (`BATT_PATTERNS` in `batt_monitor.ino`) and the app (`desktop/src/lib/patterns.ts`) share, and a test checks that the two match. Simple patterns come first, and the first ten differ from each other in at least three lights. Every pattern has at least two red and two white lights, so it never looks like a solid red bar. There are 112 patterns, so batteries past No. 112 repeat one, and the app warns when two in the catalog share a pattern. The top pixel stays free for a mark.
+
 ## 8. Firmware
 
 Source is in `firmware/batt_monitor`. All site settings are in `config.h`. The sketch itself should rarely need editing.
@@ -220,6 +223,8 @@ The first boot of a new EEPROM layout clears what the monitor had stored: batter
 | 2.9 | Finds which pod holds the bus and keeps it off the bus. Mux switched off between rounds. |
 | 2.10 | The scan sets up and reads each sensor the way the monitor does |
 | 2.11 | Column 2 bars mounted right side up, like the others |
+| 2.12 | An empty bay shows its battery's red and white pattern |
+| 2.13 | That pattern is dimmer, so a bay without its battery is easy to tell apart |
 
 **Clock and SD check**
 
@@ -383,7 +388,7 @@ To try it with nothing plugged in, press "Try the demo rack". The demo runs sixt
 |---|---|
 | Rack | The 15 bays as they sit on the rack, with the same lights. Hover a bay for the battery's details: live readings, health and strength, history, and the match it is down for. Warns when a bay's resistance does not fit the battery set to it. Click a bay to choose its battery, see live voltage and current, blink its bar, or set a mark light. |
 | Match Order | Two modes, plus the cart backups. **List**, the default: build the order for the day by hand, drag to reorder, mark batteries used, or let the app suggest an order, and switch the order lights, skipping, and reuse on and off. **Match plan**: pull the event's matches from Match13 and plan which battery runs each of our matches, strongest batteries in the hardest matches. |
-| Batteries | The catalog. One entry per battery with name, year, notes, load tests, and where it is. Shows charge history, trends, resistance, the matches it ran, and warning signals for each. The season report starts here. |
+| Batteries | The catalog. One entry per battery with name, year, notes, load tests, and where it is. Shows charge history, trends, resistance, the matches it ran, and warning signals for each. Prints battery stickers. The season report starts here. |
 | Cards | Every battery as a trading card, with an overall rating, tier, role and eight stats, and the season recap. See Battery cards below. |
 | History | Every finished charge, and every match with the battery that ran it and the charge it used. Import SD card logs, export CSV, back up and restore. |
 | Monitor | Connection, brightness, clock, the event and its data keys, the rack effects (match alert, win celebration, quiet hours), a key to every light the rack can show (charging, top lights, whole-bar and whole-rack effects), and a serial log. |
@@ -490,14 +495,18 @@ With an event loaded and the monitor connected, the app ties each of our played 
 
 **TV mode**
 
-A pit display in its own tab. It never goes full screen by itself: press "Full screen" in its footer to fill the screen with just the display, and Esc or "Exit full screen" to leave. The app reopens on whichever tab was open, so after a restart at the event it comes back to TV Mode. The layout and type follow [PitFUSION](https://github.com/mpking828/PitFUSION), rebuilt here with the rack and battery information added.
+A pit display in its own tab. It never goes full screen by itself: press "Full screen" in its footer to fill the screen with just the display, and Esc or "Exit full screen" to leave. In full screen the footer hides until the pointer is on it. The app reopens on whichever tab was open, so after a restart at the event it comes back to TV Mode. It uses the same crimson and gray as the rest of the app, with solid panels.
 
-| Part | Shows |
+The header has the logo, four tabs beside it, the event, a light for each connection and the clock. The lights are Rack, Match13, TBA and Nexus. Green means it answered recently, yellow means it is late, red means it has not answered, and an open circle means it has no key or no event is loaded. Hover a light for when it last answered.
+
+| Tab | Shows |
 |---|---|
-| Header | The event, a countdown, our rank and record, the clock, and whether the rack is live, offline, or not connected. With Nexus the countdown is to our queue call ("Queue in 8:59", then "QUEUE NOW" while we queue or are on deck, or "Expected soon"); without it, to the match. It turns urgent under five minutes. |
-| Next match | Our alliance and opponents with their xP ratings, win chance and forecast score, the field strip (on field, on deck, and what is queuing, or the break name), the battery to use with its live bar, our bumper color, and the match after it |
-| Schedule | The whole event, kept scrolled to the match on the field, with on field, on deck and queuing badges, and our matches with their win chance and battery |
-| Right column | Tabs, which stay where you put them: the rack with our next matches under it (stream view), every battery with its strength and where it is, rankings, and Alerts: Nexus announcements and parts requests, each dismissible, with a count of new ones |
+| Current | The livestream, as large as the screen allows. Under it, the field from the match on it to ours (on field, on deck, queuing) and the latest Nexus announcements and parts requests, each dismissible. On the right, our next match in our bumper color: bumper color, the countdown, who we play with and against, and optionally win chance, forecast and xP. With Nexus the countdown is to our queue call, then "Go to queuing, Now" or "On deck". It pulses under five minutes. Under it, the battery to use with its live bar, its bay and state, and the match after it. |
+| Rack | All 15 bays with their bars, batteries and states. The battery to use next is outlined in blue. |
+| Schedule | The whole event, kept scrolled to the match on the field, with our matches tinted in our bumper color and their battery and win chance |
+| Rankings | The event rankings with our row highlighted |
+
+The footer has the stream picker, "Add a stream" and "Pop out", the PitFUSION color theme, "Show…" for win chance, forecasts and xP, "Bigger text" and "Full screen".
 
 Hover a battery in TV mode's rack for the same details card as on the Rack screen.
 
@@ -553,6 +562,12 @@ Cards, Season recap. The season's totals (charges, amp hours, hours on charge, b
 **Milestones**
 
 A card pops up in the corner when a battery reaches one: 10, 25, 50, 100 or 200 charges; 100, 250, 500 or 1000 amp hours; its first match; its first win; or a new tier. Click it to open the cards. Each is shown once, ever. The first time the app sees a battery's history it records what is already earned without popping anything up, and four or more at once show as one summary. The demo keeps its own list. A battery's milestones are listed on its stat sheet.
+
+**Battery stickers**
+
+Each battery's page on the Batteries screen shows a small copy of its sticker beside the battery's name and other fields. The sticker has the battery's name beside a drawing of its lightbar with the battery's red and white pattern. The top light is drawn as an empty outline, since the pattern leaves it free. "Print sticker" under it opens a print sheet for that one. "Print new stickers" at the top prints every battery in service whose sticker has not been printed yet, so after adding batteries one click prints just the new ones. Once every sticker has been printed, the same button reads "Print all stickers".
+
+Stickers are 1 7/8 inches square, fifteen to a letter page, with dashed lines to cut along. Print at actual size on full-sheet sticker paper, or save a PDF. Printing or saving marks those batteries as printed, with the date, on their page.
 
 **Load tests**
 
@@ -690,7 +705,7 @@ All values are in `config.h`.
 | `I2C_HZ` | Readings drop out on long pod cables. 50 kHz is the default. Try 25000 on very long runs. |
 | `I_CHARGING` | Bays turn green while the charger is still finishing |
 | `HOLD_DETECT_MS` | A freshly plugged-in battery flashes red before its charger starts. Raise it. |
-| `COL_...` | A color reads wrong through the diffuser. `COL_USED` is purple and `COL_NEXT` is light blue. |
+| `COL_...` | A color reads wrong through the diffuser. `COL_USED` is purple and `COL_NEXT` is light blue. `COL_PAT_RED` and `COL_PAT_WHITE` are a battery's pattern on its empty bay. |
 | `USED_GRACE_S` | One minute is too long or too short before a pulled battery counts as used |
 | `ESCALATE_S` | Red should start blinking sooner or later than five minutes |
 | `QUIET_IDLE_S`, `QUIET_DIV` | The idle dim comes too soon, or quiet is too dark or too bright. `QUIET_IDLE_S` of 0 turns the idle dim off. |
@@ -736,8 +751,9 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | A white light climbs one bar | The match alert: that battery is for our next match. It stops when the battery is pulled. |
 | Countdown or alert is off by minutes | No Blue Alliance or Nexus key, so match times are estimates. Add a key, or adjust minutes per match. |
 | Steady white top light on a bar | That battery is a cart backup. It is charging in the rack and will not be picked as next. |
-| TV Mode says "Expected soon" or "Paused" | Nexus has nothing firm: a break, a playoff bracket gap, or the queue running late. It updates within 15 seconds of the next queue call. |
-| No Alerts in TV Mode | Announcements and parts requests come from Nexus. Add its key. |
+| Dim red and white pattern on an empty bay | That bay's battery is out. Its sticker shows the same pattern. |
+| TV Mode says "Queuing, Soon", "Paused" or a break name | Nexus has nothing firm: a break, a playoff bracket gap, or the queue running late. It updates within 15 seconds of the next queue call. |
+| No Nexus announcements in TV Mode | Announcements and parts requests come from Nexus. Add its key. |
 | App says "No connection" | No internet. It is working from saved data; nothing to do. |
 | TV Mode stream is black | No internet, or the stream has not started. Try "Pop out". |
 | Twitch stream does not play in TV Mode | Expected. Twitch opens in its own window. |
@@ -747,6 +763,7 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 - The percentage is an estimate.
 - Battery health is not measured. The app's health signals are trends from the charge logs.
 - A battery is known by its bay. Moving one without telling the app mixes up two histories.
+- There are 112 battery patterns. Batteries past No. 112 repeat one.
 - The Nano has about 3 KB of flash and about 350 bytes of RAM left, most of which the stack needs. Large new features need a bigger controller.
 - Resistance readings are rough and include the leads. They are for comparing a battery with itself over time.
 - Without a Blue Alliance key, match times are estimates and the win celebration cannot run.
