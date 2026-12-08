@@ -92,7 +92,7 @@ describe('Pit with the demo rack', () => {
     expect(pit.state.error).toBeNull();
     expect(pit.state.conn).toBe('on');
     expect(pit.state.demo).toBe(true);
-    expect(pit.state.status?.fw).toBe('2.13.0-demo');
+    expect(pit.state.status?.fw).toBe('2.14.0-demo');
     expect(pit.state.catalog.length).toBe(14);
     expect(pit.state.sessions.length).toBeGreaterThan(50);
     expect(pit.state.ids.slice(0, 13)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0]);

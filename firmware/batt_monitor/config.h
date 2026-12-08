@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "2.13.0"
+#define FW_VERSION "2.14.0"
 
 // ---------- layout ----------
 const uint8_t NUM_CHARGERS = 5;
@@ -48,7 +48,7 @@ const uint8_t MUX_ADDR = 0x70;
 const bool USE_MUX = true;
 const uint8_t RTC_ADDR = 0x68;
 const uint8_t INA_ADDR[BANKS_PER_CHARGER] = {0x40, 0x41, 0x44};
-const uint32_t SERIAL_BAUD = 57600;  // must match config.txt on the SD card
+const uint32_t SERIAL_BAUD = 9600;   // OpenLog's default, so a logger that resets itself still matches
 const uint8_t LOG_RX_PIN = 4;        // OpenLog TXO, optional, for the SD check
 
 // ---------- clock and SD check (V command, or the app's button) ----------

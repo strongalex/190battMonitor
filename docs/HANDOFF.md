@@ -7,7 +7,7 @@ Gompei Power is Team 190's pit battery system: the charge monitor on the rack an
 | Item | State |
 |---|---|
 | Electrical design | Hub built on the bench: Nano, mux, clock, OpenLog and lightbars. Four of five sensor pods built and reading on mux channels 0 to 3, with chargers and batteries on some. |
-| Firmware 2.13 | Compiles for the ATmega328P. Passes its simulated-rack tests. Running on the bench with four pods. Version history is in section 8. |
+| Firmware 2.14 | Compiles for the ATmega328P. Passes its simulated-rack tests. Running on the bench with four pods. Version history is in section 8. |
 | Desktop app | Used with the monitor over USB on the bench. Not yet used at a live event, so the Match13, Blue Alliance and Nexus links have only been tested against sample data. |
 | SD logging | Works. The last SD check reported no reply on D4, so check the TXO to D4 wire. |
 | Soak test | Not done yet. See the last commissioning step before leaving it to run unattended. |
@@ -225,6 +225,7 @@ The first boot of a new EEPROM layout clears what the monitor had stored: batter
 | 2.11 | Column 2 bars mounted right side up, like the others |
 | 2.12 | An empty bay shows its battery's red and white pattern |
 | 2.13 | That pattern is dimmer, so a bay without its battery is easy to tell apart |
+| 2.14 | Serial at 9600 baud, the OpenLog's default. The app and `sdcard/config.txt` changed to match. |
 
 **Clock and SD check**
 
@@ -263,7 +264,7 @@ The Monitor screen's **Scan the I2C bus** button sends `D`. It lists every addre
 - Resistance is read in the first instant a charger pushes full current into a freshly plugged-in battery: the voltage jump divided by the current. It includes the leads and the connector, so it is rough. Compare a battery with its own past readings.
 - Quiet hours come from the clock. The idle dim comes from the last state change or command; the app's polling (`L`, `?`, `G`, `H`) does not count, so a connected PC does not keep the rack bright all night.
 
-**Serial commands at 57600 baud**
+**Serial commands at 9600 baud**
 
 Every command that changes something answers with a line showing the new state. The app checks that answer and sends the command again if it does not match.
 
@@ -299,7 +300,7 @@ Mark colors are 1 white, 2 red, 3 orange, 4 yellow, 5 green, 6 light blue, 7 blu
 
 ## 9. Logging
 
-The OpenLog records everything the Nano prints. It starts a new file each time it powers up. Copy `sdcard/config.txt` to the card so the logger runs at 57600 baud. Check that file against the SparkFun hookup guide if the logger writes garbage.
+The OpenLog records everything the Nano prints. It starts a new file each time it powers up. Copy `sdcard/config.txt` to the card. It runs the logger at 9600 baud, the OpenLog's own default, so a logger that falls back to its defaults still matches the Nano. It also sets ignoreRX, so the logger never does an emergency reset when its RXI line sits low at power-up. Check that file against the SparkFun hookup guide if the logger writes garbage.
 
 Use a card of 32 GB or less, formatted FAT32.
 
@@ -663,7 +664,7 @@ At start it lights each bar in bay order, then the whole chain red, green and bl
 | Bottom, red | That bay's sensor does not answer |
 | Bottom, magenta on every bar | The mux does not answer |
 
-The Serial Monitor at 57600 baud gets the full report every 5 seconds: the supply voltage with its lowest and highest since start, the clock time and whether it ticks, the mux, and every bay's voltage and current, ending in ALL GOOD or SEE ABOVE. Send `s` to check the SD logger again, or any other character to run the light test again. Every line starts with `# check`, so if the SD logger records it, the app's log import skips it.
+The Serial Monitor at 9600 baud gets the full report every 5 seconds: the supply voltage with its lowest and highest since start, the clock time and whether it ticks, the mux, and every bay's voltage and current, ending in ALL GOOD or SEE ABOVE. Send `s` to check the SD logger again, or any other character to run the light test again. Every line starts with `# check`, so if the SD logger records it, the app's log import skips it.
 
 **SD logger check.** At start the sketch sends OpenLog its escape (three ctrl-Z), then `reset`. OpenLog restarts and prints `12<`. The 1 means it is running and the 2 means the card opened. Hearing that needs the optional TXO to D4 wire. Without the wire the check still restarts the logger but reports no reply, and a no reply never fails the check. Either way, the surest proof is on the card. Put it in a PC and open the newest LOG file. It should hold the `# check` lines. The logger's own LEDs help too. Blue STAT1 flickers as characters arrive and blinks 3 times when the card fails. Green STAT2 blinks each time 512 bytes get written to the card.
 
@@ -739,7 +740,7 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | Flicker or wrong colors far from the supply | Voltage drop. Check trunk connections and the capacitor. |
 | Log has no timestamps | Clock not set, or the coin cell is dead |
 | SD card empty or garbled | Baud mismatch. Check `config.txt` and the RX divider. |
-| Both OpenLog LEDs blink together every half second | OpenLog did an emergency reset because RXI was held low at power-up, and rewrote `config.txt` to 9600 baud. Check the divider, then copy `sdcard/config.txt` back to the card. |
+| Both OpenLog LEDs blink together every half second | OpenLog did an emergency reset because RXI was held low at power-up, and rewrote `config.txt`. The `config.txt` in `sdcard/` turns that reset off. Copy it back to the card and power the logger off and on. |
 | SD check says NO REPLY | The OpenLog's TXO is not reaching D4 |
 | Only the startup animation plays, or the app cannot connect after an upload | The upload was cut short. Upload again and wait for "Done uploading". |
 | Third light from the top red after a check | The SD logger cannot open its card. Reseat it, or reformat it FAT32. |

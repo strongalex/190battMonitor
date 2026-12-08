@@ -8,7 +8,7 @@
 // starts a new LOG file on the card.
 //
 // Results show two ways:
-//   Serial Monitor at 57600 baud, every 5 seconds. Send s to check the SD
+//   Serial Monitor at 9600 baud, every 5 seconds. Send s to check the SD
 //   logger again, any other character to run the light test again.
 //   On the lightbars, so it works with no PC:
 //     top light of every bar, blinking: power. Green = external supply,

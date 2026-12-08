@@ -53,10 +53,12 @@ extern AdcControl ADCSRA;
 void pinMode(uint8_t pin, uint8_t mode);
 void digitalWrite(uint8_t pin, uint8_t value);
 
+#define SERIAL_TX_BUFFER_SIZE 64
 class SerialPort {
 public:
   void begin(uint32_t) {}
   void flush() {}
+  int availableForWrite() { return SERIAL_TX_BUFFER_SIZE - 1; }
   int available();
   int read();
   void print(const __FlashStringHelper *s);

@@ -1,5 +1,5 @@
 tag,time,boot,up_s,bay,charger,bank,state,volts,amps,pct,ah,charge_min,full_min,batt,q,v0,ir_mohm
-# fw,2.13.0,boot,1,clock,2026-11-15T09:00:01,sess,0
+# fw,2.14.0,boot,1,clock,2026-11-15T09:00:01,sess,0
 # hw,clock,OK,sd,SKIPPED
 # backups,0,0
 # bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
@@ -7,7 +7,7 @@ tag,time,boot,up_s,bay,charger,bank,state,volts,amps,pct,ah,charge_min,full_min,
 # marks,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 # set,60,22,6,0
 # map,1,6,11,2,7,12,3,8,13,4,9,14,5,10,15
-# fw,2.13.0,boot,1,clock,2026-11-15T09:00:01,sess,0
+# fw,2.14.0,boot,1,clock,2026-11-15T09:00:01,sess,0
 # hw,clock,OK,sd,SKIPPED
 # bays,11,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 # bays,11,12,0,0,0,0,0,0,0,0,0,0,0,0,0
@@ -608,7 +608,7 @@ X,1,848050283,11,1,1,0.000,0,13.20,0.00,0
 X,2,848052683,12,2,1,1.948,45,12.20,0.00,20
 # sessions,2
 tag,time,boot,up_s,bay,charger,bank,state,volts,amps,pct,ah,charge_min,full_min,batt,q,v0,ir_mohm
-# fw,2.13.0,boot,2,clock,2026-11-15T12:00:35,sess,2
+# fw,2.14.0,boot,2,clock,2026-11-15T12:00:35,sess,2
 # hw,clock,OK,sd,SKIPPED
 # backups,0,0
 # bays,11,12,13,0,0,0,0,0,0,0,0,0,0,0,0

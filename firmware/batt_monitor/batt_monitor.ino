@@ -1070,6 +1070,8 @@ void emitLine(char tag, uint8_t n) {
 // One line per pass keeps the LED animation smooth and leaves
 // quiet gaps so the SD logger can flush.
 void emitOne() {
+  // at 9600 baud a line takes about 80 ms, so wait for the last one to go out
+  if (Serial.availableForWrite() < SERIAL_TX_BUFFER_SIZE - 1) return;
   if (qOrder) {
     qOrder = false;
     printOrder();

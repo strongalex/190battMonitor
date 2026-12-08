@@ -1,9 +1,9 @@
-// The monitor speaks plain text lines at 57600 baud. Data lines are CSV,
+// The monitor speaks plain text lines at 9600 baud. Data lines are CSV,
 // lines starting with "#" are status and replies. This file turns a line
 // into a typed message and builds the commands the app sends.
 
 export const NUM_BAYS = 15;
-export const BAUD = 57600;
+export const BAUD = 9600;
 
 export type BayState = 'EMPTY' | 'CHARGING' | 'TAPER' | 'FULL' | 'IDLE' | 'FAULT';
 export type QueueMark = '-' | 'Q' | 'N' | 'U';

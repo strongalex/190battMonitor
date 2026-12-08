@@ -38,7 +38,7 @@ describe('parseLine against real firmware output', () => {
   });
 
   it('reads status, config, and replies', () => {
-    expect(kinds('status')[0]).toEqual({ kind: 'status', fw: '2.13.0', boot: 1, clock: '2026-11-15T09:00:01', sess: 0 });
+    expect(kinds('status')[0]).toEqual({ kind: 'status', fw: '2.14.0', boot: 1, clock: '2026-11-15T09:00:01', sess: 0 });
     expect(kinds('bays').at(-1)).toMatchObject({ ids: [11, 12, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
     expect(kinds('marks').at(-1)).toMatchObject({ marks: [0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
     expect(kinds('set').at(-1)).toEqual({ kind: 'set', brightness: 80, quietFrom: 22, quietTo: 6, quietNow: false });
