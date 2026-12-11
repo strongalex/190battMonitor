@@ -22,7 +22,7 @@ const float LSB = 0.00125;           // V and A per count
 const uint8_t RTC_REG_BEAT = 0x07;   // DS3231 alarm 1, used as memory
 const uint8_t RTC_REG_SD = 0x0B;     // DS3231 alarm 2, keeps the last SD result
 
-enum State : uint8_t { EMPTY, CHARGING, FULL, IDLE, FAULT };
+enum State : uint8_t { EMPTY, CHARGING, FULL, IDLE, FAULT, CHECK };
 
 const uint8_t F_OK = 1;       // sensor answered
 const uint8_t F_SEEDED = 2;   // filter has a first reading
@@ -126,6 +126,10 @@ uint16_t bootCount = 0;
 uint16_t qEvent = 0;   // one bit per sensor, lines waiting to print
 uint16_t qSample = 0;
 uint16_t qLive = 0;
+// A battery plugged in while the monitor runs waits for its charger to push
+// current, which a working charger always does, even into a full battery.
+uint16_t sawEmpty = 0;   // one bit per sensor, bay read empty since its last battery
+uint16_t noCurrent = 0;  // a new battery has had no charge current yet
 bool qOrder = false;   // the match order changed on its own, print it
 uint16_t hNext = 0;    // session replay cursor, 0 = idle
 
@@ -551,7 +555,8 @@ uint8_t classify(float v, float i) {
 }
 
 uint32_t holdTime(uint8_t from, uint8_t to) {
-  if (to == IDLE) return from == EMPTY ? HOLD_DETECT_MS : HOLD_IDLE_MS;
+  if (to == CHECK) return HOLD_CHECK_MS;
+  if (to == IDLE) return from == EMPTY || from == CHECK ? HOLD_DETECT_MS : HOLD_IDLE_MS;
   if (to == FULL) return HOLD_FULL_MS;
   return HOLD_DEFAULT_MS;
 }
@@ -592,7 +597,7 @@ void setState(uint8_t n, uint8_t st) {
   if (st == EMPTY) {
     s.flags |= F_CLEAR;
     // a battery really left, not a sensor coming back with nothing in the bay
-    if (was == CHARGING || was == FULL || was == IDLE) {
+    if (was == CHARGING || was == FULL || was == IDLE || was == CHECK) {
       s.flags |= F_LEFT;
       s.outS = 0;
     }
@@ -679,6 +684,21 @@ void sampleSlot(uint8_t n, uint8_t addr, bool retry) {
   // debounce state changes
   uint8_t target = classify(s.v, s.i);
   uint32_t now = millis();
+
+  // A new battery shows the checking sweep until current flows. One that
+  // never gets any shows red, even when full, so a dead charger bank shows.
+  uint16_t bit = (uint16_t)1 << n;
+  if (target == EMPTY) {
+    sawEmpty |= bit;
+    noCurrent &= ~bit;
+  } else if (s.state == EMPTY && (sawEmpty & bit)) {
+    sawEmpty &= ~bit;
+    noCurrent |= bit;
+  }
+  if (i >= I_CHARGING) noCurrent &= ~bit;
+  if ((noCurrent & bit) && (target == FULL || target == IDLE)) {
+    target = (s.state == IDLE || (s.state == CHECK && s.stateS >= CHECK_S)) ? IDLE : CHECK;
+  }
   if (target != s.pending) {
     s.pending = target;
     s.pendingSince = now;
@@ -882,6 +902,7 @@ void printState(const Slot &s) {
     case CHARGING: Serial.print(s.pct >= PCT_TAPER ? F("TAPER") : F("CHARGING")); break;
     case FULL: Serial.print(F("FULL")); break;
     case IDLE: Serial.print(F("IDLE")); break;
+    case CHECK: Serial.print(F("CHECK")); break;
     default: Serial.print(F("FAULT")); break;
   }
 }
@@ -1244,6 +1265,17 @@ void drawSlot(uint8_t n, uint32_t now) {
       // has lasted a while starts blinking so it does not blend in.
       if (s.stateS < ESCALATE_S || (now / ESCALATE_BLINK_MS) % 2) fillBar(bay, h, COL_IDLE);
       break;
+
+    case CHECK: {
+      // a new battery: a dot sweeps up and down until its charger starts
+      uint16_t t = now % CHECK_SWEEP_MS, half = CHECK_SWEEP_MS / 2;
+      int16_t pos = (int32_t)(t < half ? t : CHECK_SWEEP_MS - t) * (h - 1) * 4 / half;  // quarter pixels
+      for (uint8_t p = 0; p < h; p++) {
+        int16_t d = abs((int16_t)(p * 4) - pos);
+        if (d < 4) setBarPixel(bay, p, dim(COL_CHECK, 255 - d * 63));
+      }
+      break;
+    }
 
     default:
       // sensor did not answer

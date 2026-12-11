@@ -85,6 +85,12 @@ static void stepBay(SimBay &s, double dt) {
   s.since += dt;
   bool on = s.charger && s.since >= s.startDelay && !s.done;
   if (on && s.need <= 0.05) {
+    if (s.since < s.startDelay + s.kick) {
+      s.onFor += dt;
+      s.i = 1.5;
+      s.v = 13.6;
+      return;
+    }
     s.done = true;
     on = false;
   }

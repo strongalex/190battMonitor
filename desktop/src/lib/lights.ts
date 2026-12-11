@@ -5,7 +5,7 @@ import { BayState, MARK_COLORS, QueueMark } from './protocol';
 
 export interface Pixel {
   color: string | null; // null = dark
-  anim?: 'pulse' | 'slow' | 'blink' | 'strobe' | 'chase';
+  anim?: 'pulse' | 'slow' | 'blink' | 'strobe' | 'chase' | 'scan';
   delay?: number; // seconds, staggers a chase so it climbs the bar
 }
 
@@ -21,6 +21,7 @@ export const LIGHT = {
   white: '#ffffff',
   patRed: '#8a2622',   // a battery's pattern on its empty bay, dimmer than a battery in it
   patWhite: '#85858c',
+  check: '#c8c8d0',    // the dot that sweeps a new battery's bar
 };
 
 /** Steady white on top: a cart backup. */
@@ -78,6 +79,10 @@ export function barPixels(b: BarInput): Pixel[] {
     case 'FAULT':
       px[0] = { color: LIGHT.magenta, anim: 'blink' };
       break;
+    case 'CHECK':
+      // a new battery: a dot sweeps up and down until its charger starts
+      for (let k = 0; k < h; k++) px[k] = { color: LIGHT.check, anim: 'scan' };
+      break;
   }
 
   if (b.mark > 0) {
@@ -93,7 +98,7 @@ export function barPixels(b: BarInput): Pixel[] {
 
 export interface StateText {
   label: string;
-  tone: 'ready' | 'charging' | 'taper' | 'bad' | 'fault' | 'empty';
+  tone: 'ready' | 'charging' | 'taper' | 'bad' | 'fault' | 'empty' | 'check';
 }
 
 export function describeState(state: BayState | null, pct: number, fullMin: number): StateText {
@@ -106,6 +111,8 @@ export function describeState(state: BayState | null, pct: number, fullMin: numb
       return { label: `Nearly done · ${pct}%`, tone: 'taper' };
     case 'IDLE':
       return { label: 'Not charging', tone: 'bad' };
+    case 'CHECK':
+      return { label: 'Waiting for the charger', tone: 'check' };
     case 'FAULT':
       return { label: 'Sensor not answering', tone: 'fault' };
     case 'EMPTY':

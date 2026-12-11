@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "2.14.0"
+#define FW_VERSION "2.15.0"
 
 // ---------- layout ----------
 const uint8_t NUM_CHARGERS = 5;
@@ -74,6 +74,7 @@ const uint8_t PCT_TAPER = 75;   // percent where the bar switches from meter to 
 const uint32_t COL_EMPTY = 0x0C0C0C;  // one dim pixel, bay is alive
 const uint32_t COL_PAT_RED = 0x480000;    // an empty bay shows its battery's pattern in these,
 const uint32_t COL_PAT_WHITE = 0x282828;  // dimmer than a bay with a battery in it
+const uint32_t COL_CHECK = 0x707070;  // dot that sweeps a new battery's bar until its charger starts
 const uint32_t COL_IDLE  = 0xFF0000;  // battery in, not charging
 const uint32_t COL_METER = 0xFF9600;  // yellow charge meter
 const uint32_t COL_TAPER = 0xFF3C00;  // orange, current is tapering
@@ -108,6 +109,9 @@ const uint32_t I2C_HZ = 50000;            // slower than standard, more forgivin
 const uint16_t RX_HOLD_MS = 80;           // no LED update this soon after a serial byte
 const uint32_t HOLD_DEFAULT_MS = 2000;
 const uint32_t HOLD_DETECT_MS = 4000;     // empty to red when a battery is plugged in
+const uint32_t HOLD_CHECK_MS = 1000;      // empty to the checking sweep
+const uint16_t CHECK_S = 60;              // a new battery that gets no charge current this long shows red
+const uint16_t CHECK_SWEEP_MS = 1400;     // one trip up and down the bar
 const uint32_t HOLD_FULL_MS = 10000;
 const uint32_t HOLD_IDLE_MS = 30000;      // charging or full to red
 

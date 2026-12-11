@@ -30,9 +30,13 @@ interface SimBay {
   restV: number;
   left: boolean;      // pulled, waiting out the used grace period
   outS: number;
+  stateFor: number;   // seconds in the current state
+  sawEmpty: boolean;  // read empty since its last battery
+  noCurrent: boolean; // a new battery has had no charge current yet
 }
 
-const HOLD: Record<string, number> = { FULL: 10, IDLE: 30 };
+const HOLD: Record<string, number> = { FULL: 10, IDLE: 30, CHECK: 1 };
+const CHECK_S = 60;
 
 function pad(n: number): string {
   return n < 10 ? '0' + n : String(n);
@@ -89,6 +93,7 @@ export class SimRack implements Transport {
       this.bays.push({
         present: false, charger: true, irOhm: 0.02, onFor: 0, irMilli: 0, rest: 12.3, need: 0, since: 0, done: false, v: 0, i: 0,
         state: 'EMPTY', pending: 'EMPTY', pendingFor: 0, pct: 0, ah: 0, chargeSec: 0, fullAt: 0, fulled: false, v0: 0, restV: 0, left: false, outS: 0,
+        stateFor: 0, sawEmpty: false, noCurrent: false,
       });
     }
   }
@@ -194,6 +199,13 @@ export class SimRack implements Transport {
     s.since += dt;
     let on = s.charger && s.since >= 3 && !s.done;
     if (on && s.need <= 0.05) {
+      // a charger pushes current into any new battery for a moment, full or not
+      if (s.since < 6) {
+        s.onFor += dt;
+        s.i = 1.5;
+        s.v = 13.6;
+        return;
+      }
       s.done = true;
       on = false;
     }
@@ -218,7 +230,20 @@ export class SimRack implements Transport {
 
   private stepFirmware(b: number, dt: number) {
     const s = this.bays[b];
-    const target = s.v < 2 ? 'EMPTY' : s.i >= 0.3 ? 'CHARGING' : s.v >= 12.7 ? 'FULL' : 'IDLE';
+    let target = s.v < 2 ? 'EMPTY' : s.i >= 0.3 ? 'CHARGING' : s.v >= 12.7 ? 'FULL' : 'IDLE';
+    // a new battery waits for current; one that never gets any shows red, even when full
+    if (target === 'EMPTY') {
+      s.sawEmpty = true;
+      s.noCurrent = false;
+    } else if (s.state === 'EMPTY' && s.sawEmpty) {
+      s.sawEmpty = false;
+      s.noCurrent = true;
+    }
+    if (s.i >= 0.3) s.noCurrent = false;
+    if (s.noCurrent && (target === 'FULL' || target === 'IDLE')) {
+      target = s.state === 'IDLE' || (s.state === 'CHECK' && s.stateFor >= CHECK_S) ? 'IDLE' : 'CHECK';
+    }
+    s.stateFor += dt;
     if (target !== s.pending) {
       s.pending = target;
       s.pendingFor = 0;
@@ -227,7 +252,7 @@ export class SimRack implements Transport {
     if (s.state === 'EMPTY' && target !== 'EMPTY' && s.i < 0.3) s.v0 = Math.max(s.v0, s.v);
     if (!s.irMilli && s.v0 && s.chargeSec === 0 && s.i >= 4) s.irMilli = Math.max(1, Math.round(((s.v - s.v0) / s.i) * 1000));
 
-    const hold = target === 'IDLE' && s.state === 'EMPTY' ? 4 : HOLD[target] ?? 2;
+    const hold = target === 'IDLE' && (s.state === 'EMPTY' || s.state === 'CHECK') ? 4 : HOLD[target] ?? 2;
     if (s.pending !== s.state && s.pendingFor >= hold) this.setState(b, target as BayState);
 
     if (s.state === 'CHARGING') {
@@ -248,9 +273,10 @@ export class SimRack implements Transport {
     const s = this.bays[b];
     const was = s.state;
     s.state = st;
+    s.stateFor = 0;
     s.left = false;
     if (st === 'EMPTY') {
-      if (was === 'CHARGING' || was === 'FULL' || was === 'IDLE') {
+      if (was === 'CHARGING' || was === 'FULL' || was === 'IDLE' || was === 'CHECK') {
         s.left = true;
         s.outS = 0;
       }
@@ -307,7 +333,7 @@ export class SimRack implements Transport {
 
   // ---------- output ----------
   private printStatus() {
-    this.emit(`# fw,2.14.0-demo,boot,${this.boot},clock,${this.clockSet ? localIso(this.nowMs) : 'NOT SET'},sess,${this.sessSeq}`);
+    this.emit(`# fw,2.15.0-demo,boot,${this.boot},clock,${this.clockSet ? localIso(this.nowMs) : 'NOT SET'},sess,${this.sessSeq}`);
     this.emit('# hw,clock,OK,sd,OK');
   }
 

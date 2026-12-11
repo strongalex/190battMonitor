@@ -196,6 +196,7 @@ input, textarea { user-select: text; }
 .tone-bad { background: #ff3b30; }
 .tone-fault { background: #ff2dd1; }
 .tone-empty { background: var(--text-3); }
+.tone-check { background: #b4b4bc; }
 .level-good { background: #30d158; }
 .level-watch { background: #ffb800; }
 .level-check { background: #ff3b30; }
@@ -224,6 +225,11 @@ input, textarea { user-select: text; }
 @keyframes chase { 0% { opacity: 0.08; } 6% { opacity: 1; background: #fff; } 14% { opacity: 1; } 45%, 100% { opacity: 0.08; } }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+/* a new battery: a dot sweeps up and down the bar until its charger starts */
+@property --scan { syntax: '<number>'; inherits: true; initial-value: 0; }
+@keyframes scan { from { --scan: 0; } to { --scan: var(--scan-top, 7); } }
+.ledbar.scanning { animation: scan 0.7s linear infinite alternate; }
+.led.lit.scan { box-shadow: none; background: color-mix(in srgb, var(--c) calc(max(0, 1 - max(var(--scan) - var(--k), var(--k) - var(--scan))) * 100%), var(--led-off)); }
 @media (prefers-reduced-motion: reduce) { .led.pulse, .led.slow, .led.chase { animation: none; } }
 
 /* ---------- rack ---------- */

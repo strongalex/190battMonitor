@@ -4,7 +4,7 @@ import { barPixels, BarInput, LIGHT } from '../src/lib/lights';
 // one letter per pixel, bottom to top, matching firmware/test/test_firmware.cpp
 const NAMES: Record<string, string> = {
   [LIGHT.green]: 'G', [LIGHT.yellow]: 'Y', [LIGHT.orange]: 'O', [LIGHT.red]: 'R',
-  [LIGHT.blue]: 'B', [LIGHT.purple]: 'P', [LIGHT.magenta]: 'M', [LIGHT.white]: 'W', [LIGHT.empty]: 'w',
+  [LIGHT.blue]: 'B', [LIGHT.purple]: 'P', [LIGHT.magenta]: 'M', [LIGHT.white]: 'W', [LIGHT.empty]: 'w', [LIGHT.check]: 'c',
 };
 const bar = (b: Partial<BarInput>) =>
   barPixels({ state: 'FULL', pct: 100, q: '-', orderOn: false, mark: 0, identify: false, ...b })
@@ -33,6 +33,8 @@ describe('lightbar preview matches the firmware', () => {
 
   it('shows the other states', () => {
     expect(bar({ state: 'IDLE' })).toBe('RRRRRRRR');
+    expect(bar({ state: 'CHECK' })).toBe('cccccccc'); // the sweep runs over the whole bar
+    expect(bar({ state: 'CHECK', orderOn: true, q: 'N' })).toBe('cccccccB');
     expect(bar({ state: 'TAPER', pct: 90 })).toBe('OOOOOOOO');
     expect(bar({ state: 'CHARGING', pct: 30 })).toBe('YYYY....');
     expect(bar({ state: 'FAULT' })).toBe('M.......');

@@ -24,7 +24,7 @@ describe('parseLine against real firmware output', () => {
       kind: 'reading',
       r: {
         tag: 'E', time: '2026-11-15T09:14:48', boot: 1, upS: 888, bay: 2, charger: 2, bank: 1, state: 'TAPER',
-        volts: 14.4, amps: 4, pct: 75, ah: 1.199, chargeMin: 14, fullMin: 0, batt: 12, q: 'Q', v0: 12.2, ir: 20,
+        volts: 14.4, amps: 4, pct: 75, ah: 1.201, chargeMin: 14, fullMin: 0, batt: 12, q: 'Q', v0: 12.2, ir: 20,
       },
     });
   });
@@ -33,12 +33,16 @@ describe('parseLine against real firmware output', () => {
     expect(kinds('hw')[0]).toEqual({ kind: 'hw', clock: 'OK', sd: 'SKIPPED' });
   });
 
+  it('reads a new battery waiting for its charger', () => {
+    expect(kinds('reading').some((m) => m.kind === 'reading' && m.r.state === 'CHECK')).toBe(true);
+  });
+
   it('reads the sensor map the firmware sends', () => {
     expect(kinds('map')[0]).toEqual({ kind: 'map', bays: [1, 6, 11, 2, 7, 12, 3, 8, 13, 4, 9, 14, 5, 10, 15] });
   });
 
   it('reads status, config, and replies', () => {
-    expect(kinds('status')[0]).toEqual({ kind: 'status', fw: '2.14.0', boot: 1, clock: '2026-11-15T09:00:01', sess: 0 });
+    expect(kinds('status')[0]).toEqual({ kind: 'status', fw: '2.15.0', boot: 1, clock: '2026-11-15T09:00:01', sess: 0 });
     expect(kinds('bays').at(-1)).toMatchObject({ ids: [11, 12, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
     expect(kinds('marks').at(-1)).toMatchObject({ marks: [0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
     expect(kinds('set').at(-1)).toEqual({ kind: 'set', brightness: 80, quietFrom: 22, quietTo: 6, quietNow: false });
@@ -66,7 +70,7 @@ describe('parseLine against real firmware output', () => {
     expect(sessions).toHaveLength(4); // two live, two replayed
     expect(sessions[1]).toEqual({
       kind: 'session',
-      s: { seq: 2, end: '2026-11-15T10:11:23', batt: 12, bay: 2, full: true, ah: 1.948, chargeMin: 45, v0: 12.2, restV: 0, ir: 20 },
+      s: { seq: 2, end: '2026-11-15T10:11:23', batt: 12, bay: 2, full: true, ah: 1.95, chargeMin: 45, v0: 12.2, restV: 0, ir: 20 },
     });
   });
 });

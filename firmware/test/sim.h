@@ -17,6 +17,7 @@ struct SimBay {
   double rest = 12.3;       // open-circuit volts
   double need = 0;          // amp-hours the battery still wants
   double startDelay = 3.0;  // seconds from plug-in to charge start
+  double kick = 3.0;        // seconds of current a charger pushes into any new battery, full or not
   double since = 0;
   double onFor = 0;         // seconds the charger has been pushing current
   double ir = 0.020;        // ohms, battery plus leads

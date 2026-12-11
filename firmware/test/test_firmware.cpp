@@ -176,12 +176,26 @@ static bool barShows(int bay, const std::string &want, double seconds = 1.2) {
   return false;
 }
 
+// the checking sweep: one dim dot moving up and down, nothing else lit
+static bool sweeping(int bay) {
+  std::string first;
+  bool moved = false;
+  for (int k = 0; k < 30; k++) {
+    run(0.05);
+    std::string b = bar(bay);
+    if (b.find_first_not_of(".W") != std::string::npos || b.find('W') == std::string::npos) return false;
+    if (first.empty()) first = b;
+    else if (b != first) moved = true;
+  }
+  return moved;
+}
+
 // ---------- tests ----------
 static void testEmptyRack() {
   freshRack();
   std::vector<std::string> lines = takeLines();
   CHECK(lastLine(lines, "tag,time,boot").size() > 0);
-  CHECK(lastLine(lines, "# fw").find("# fw,2.14.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(lines, "# fw").find("# fw,2.15.0,boot,1,clock,2026-11-15T09:00:0") == 0);
   CHECK(lastLine(lines, "# fw").find(",sess,0") != std::string::npos);
   CHECK_EQ(lastLine(lines, "# bays"), "# bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0");
   CHECK_EQ(lastLine(lines, "# order"), "# order,0,0");
@@ -483,8 +497,10 @@ static void testChargeCycle() {
   run(1);
   takeLines();
   sim.plug(4, 12.2, 3.0);
-  run(1.5);
+  run(0.5);
   CHECK_EQ(bar(4), "W.......");  // not debounced yet
+  run(1.5);
+  CHECK(sweeping(4));  // a dot sweeps the bar until the charger starts
 
   run(6);
   std::vector<std::string> lines = takeLines();
@@ -559,9 +575,12 @@ static void testNotCharging() {
   sim.bay[1].charger = false;
   sim.plug(2, 12.1, 2.0);
   run(3);
-  CHECK_EQ(bar(2), "W.......");
-  run(2.5);
-  CHECK_EQ(bar(2), "RRRRRRRR");  // all red: battery in, charger not charging
+  CHECK(sweeping(2));
+  CHECK(sawState(takeLines(), 2, "CHECK"));
+  run(CHECK_S - 5);
+  CHECK(sweeping(2));  // still giving the charger time
+  run(12);
+  CHECK_EQ(bar(2), "RRRRRRRR");  // all red: battery in, charger never started
   CHECK(sawState(takeLines(), 2, "IDLE"));
   sim.bay[1].charger = true;
   sim.bay[1].since = 0;
@@ -569,9 +588,9 @@ static void testNotCharging() {
   CHECK(sawState(takeLines(), 2, "CHARGING"));
   CHECK(bar(2)[0] == 'Y');
 
-  // a charged battery goes straight to green
+  // a charged battery turns green once its charger's first push is over
   sim.plug(7, 12.9, 0);
-  run(14);
+  run(20);
   CHECK_EQ(bar(7), "GGGGGGGG");
 }
 
@@ -651,7 +670,7 @@ static void testCommands() {
   takeLines();
 
   send("?");
-  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.14.0,boot,1,clock,2026-11-15T09:00:0") == 0);
+  CHECK(lastLine(takeLines(), "# fw").find("# fw,2.15.0,boot,1,clock,2026-11-15T09:00:0") == 0);
 
   send("T 2027-03-01 08:15:30");
   CHECK_EQ(lastLine(takeLines(), "# time"), "# time set,2027-03-01T08:15:30");
@@ -722,12 +741,53 @@ static void testCommands() {
   CHECK_EQ(lastLine(takeLines(), "# bays"), "# bays,0,0,0,0,0,0,0,0,0,0,0,0,0,0,250");
 }
 
+static void testNewBatteryCheck() {
+  // a full battery on a dead bank would look green, so it shows red instead
+  freshRack();
+  run(1);
+  sim.bay[7].charger = false;
+  sim.plug(8, 12.9, 0);
+  run(3);
+  CHECK(sweeping(8));
+  run(CHECK_S + 10);
+  CHECK_EQ(bar(8), "RRRRRRRR");
+  run(30);
+  CHECK_EQ(bar(8), "RRRRRRRR");
+  std::vector<std::string> lines = takeLines();
+  CHECK(sawState(lines, 8, "IDLE") && !sawState(lines, 8, "FULL"));
+
+  // the bank comes back, and its first push clears it
+  sim.bay[7].charger = true;
+  sim.bay[7].since = 0;
+  run(25);
+  CHECK_EQ(bar(8), "GGGGGGGG");
+
+  // pulled during the check, the bay goes back to empty
+  sim.pull(8);
+  run(3);
+  sim.bay[7].charger = false;
+  sim.plug(8, 12.9, 0);
+  run(5);
+  sim.pull(8);
+  run(4);
+  CHECK_EQ(bar(8), "W.......");
+
+  // a battery already in when the monitor starts is not checked, since its
+  // charger may have finished long before
+  sim = Sim();
+  sim.bay[7].charger = false;
+  sim.plug(8, 12.9, 0);
+  boot();
+  run(15);
+  CHECK_EQ(bar(8), "GGGGGGGG");
+}
+
 static void testEscalatingRed() {
   freshRack();
   run(1);
   sim.bay[1].charger = false;
   sim.plug(2, 12.1, 2.0);
-  run(10);
+  run(CHECK_S + 10);
   CHECK_EQ(bar(2), "RRRRRRRR");
   // solid for the first five minutes
   bool dark = false;
@@ -736,7 +796,7 @@ static void testEscalatingRed() {
     dark = dark || bar(2) == "........";
   }
   CHECK(!dark);
-  run(290);
+  run(296);
   CHECK(barShows(2, "........", 2.0));  // then it blinks
   CHECK(barShows(2, "RRRRRRRR", 2.0));
   // fixed: back to normal charging
@@ -749,7 +809,7 @@ static void testEscalatingRed() {
 static void testMatchAlert() {
   freshRack();
   sim.plug(4, 12.9, 0);
-  run(15);
+  run(20);
   takeLines();
   send("M 4 600");
   CHECK_EQ(lastLine(takeLines(), "# alert"), "# alert,4");
@@ -889,7 +949,7 @@ static void testCartBackups() {
   sim.plug(1, 12.9, 0);
   sim.plug(2, 12.9, 0);
   sim.plug(3, 12.2, 2.0);
-  run(15);
+  run(20);
   takeLines();
 
   send("K 12 13");
@@ -920,7 +980,7 @@ static void testCartBackups() {
   // the light follows the battery to another bay
   send("A 5 12");
   sim.plug(5, 12.9, 0);
-  run(15);
+  run(20);
   CHECK_EQ(bar(5), "GGGGGGGW");
 
   // kept through a power cut, shown by G, cleared by K 0 0
@@ -964,7 +1024,7 @@ static void testSerialHoldsFrames() {
 static void testMatchOrder() {
   freshRack();
   for (int bay = 1; bay <= 3; bay++) sim.plug(bay, 12.9, 0);
-  run(15);
+  run(20);
   takeLines();
 
   send("O 2,3,1");
@@ -1088,7 +1148,7 @@ static void testSkipToFull() {
   sim.plug(1, 12.2, 3.0);  // charging
   sim.plug(2, 12.9, 0);    // full
   sim.plug(3, 12.1, 3.0);  // charging
-  run(15);
+  run(20);
   send("O 1,2,3");
   send("F 1");
   CHECK_EQ(lastLine(takeLines(), "# order"), "# order,1,1,1,2,3");  // strict: first in line
@@ -1231,7 +1291,7 @@ static void testSessions() {
   send("A 6 42");
   for (int k = 0; k < 25; k++) {
     sim.plug(6, 12.9, 0);
-    run(13);
+    run(20);
     sim.pull(6);
     run(3);
   }
@@ -1273,7 +1333,7 @@ static void testSessions() {
 
   // numbering carries on after the reboot
   sim.plug(6, 12.9, 0);
-  run(13);
+  run(20);
   sim.pull(6);
   run(3);
   CHECK(lastLine(takeLines(), "X,").find("X,26,") == 0);
@@ -1332,7 +1392,7 @@ static void testTornSessionWrite() {
   freshRack();
   for (int k = 0; k < 22; k++) {  // wrap the ring so the new record overwrites an old one
     sim.plug(6, 12.9, 0);
-    run(13);
+    run(20);
     sim.pull(6);
     run(3);
   }
@@ -1351,7 +1411,7 @@ static void testTornSessionWrite() {
   };
   tornWrites("session", [] {
     sim.plug(6, 12.9, 0);
-    run(13);
+    run(20);
     sim.pull(6);
     run(3);
   }, read, {"20 records, # sessions,22", "19 records, # sessions,22"}, "20 records, # sessions,23");
@@ -1444,6 +1504,7 @@ int main(int argc, char **argv) {
     {"startup animation", testStartupAnimation},
     {"charge cycle", testChargeCycle},
     {"not charging and already full", testNotCharging},
+    {"new battery waits for current", testNewBatteryCheck},
     {"slow ramp is not taper", testSlowRampIsNotTaper},
     {"sensor faults", testFaults},
     {"clock and SD check", testHardwareCheck},

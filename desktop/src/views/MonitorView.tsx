@@ -259,7 +259,8 @@ const KEY: { group: string; rows: KeyRow[] }[] = [
   {
     group: 'Charging',
     rows: [
-      { title: 'All red', detail: 'Battery is in but not charging. Check the charger.', input: bar('IDLE') },
+      { title: 'A dot sweeping up and down', detail: 'A battery just went in. Waiting for its charger to push current, which a working charger does even into a full battery.', input: bar('CHECK') },
+      { title: 'All red', detail: 'Battery is in but not charging, or its charger never started. Check the charger.', input: bar('IDLE') },
       { title: 'Red, blinking', detail: 'Not charging for over five minutes. Go and look.', input: bar('IDLE', { escalated: true }) },
       { title: 'Yellow meter, top light blinking', detail: 'Charging. The bar fills as it goes.', input: bar('CHARGING', { pct: 45 }) },
       { title: 'Slow orange blink', detail: 'Nearly done. The current is tapering off.', input: bar('TAPER', { pct: 90 }) },

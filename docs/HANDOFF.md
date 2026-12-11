@@ -7,7 +7,7 @@ Gompei Power is Team 190's pit battery system: the charge monitor on the rack an
 | Item | State |
 |---|---|
 | Electrical design | Hub built on the bench: Nano, mux, clock, OpenLog and lightbars. Four of five sensor pods built and reading on mux channels 0 to 3, with chargers and batteries on some. |
-| Firmware 2.14 | Compiles for the ATmega328P. Passes its simulated-rack tests. Running on the bench with four pods. Version history is in section 8. |
+| Firmware 2.15 | Compiles for the ATmega328P. Passes its simulated-rack tests. Running on the bench with four pods. Version history is in section 8. |
 | Desktop app | Used with the monitor over USB on the bench. Not yet used at a live event, so the Match13, Blue Alliance and Nexus links have only been tested against sample data. |
 | SD logging | Works. The last SD check reported no reply on D4, so check the TXO to D4 wire. |
 | Soak test | Not done yet. See the last commissioning step before leaving it to run unattended. |
@@ -39,13 +39,14 @@ An INA260 sensor sits in the positive wire between each charger bank and its bat
 |---|---|---|---|---|
 | No battery, none set to the bay | Zero | Near zero | One dim white pixel | EMPTY |
 | Its battery is out | Zero | Near zero | That battery's red and white pattern on the lower seven pixels, dimmer than usual | EMPTY |
-| Not charging | Under 0.3 A | Battery present but under 12.7 V | All red, blinking after five minutes | IDLE |
+| Just plugged in | Zero, waiting for the charger | Battery present | A dim white dot sweeping up and down | CHECK |
+| Not charging | Under 0.3 A | Battery present but under 12.7 V, or no current since it went in | All red, blinking after five minutes | IDLE |
 | Bulk charge | Near 5 A | Rising from 12 V toward 14.4 V | Yellow meter filling up, top pixel blinking | CHARGING |
 | Absorption | Tapering toward zero | Held near 14.4 V | Whole bar slow-blinking orange | TAPER |
 | Full | Under 0.3 A | Above 12.7 V | Solid green | FULL |
 | Sensor fault | Three failed reads in a row | | One blinking magenta pixel | FAULT |
 
-A battery that was just plugged in shows red for a few seconds until its charger starts. Red that stays means the charger is not charging it, and after five minutes it starts blinking so it gets noticed.
+A battery that was just plugged in shows a dim white dot sweeping up and down until its charger pushes current. A working NOCO always pushes some current into a new battery, even a full one. So a battery that gets none within a minute (`CHECK_S`) turns red, and stays red even when it is full. That catches a dead charger bank that would otherwise look green. Batteries already in the rack when the monitor starts are not checked, since their chargers may have finished long before. Red that stays means the charger is not charging it, and after five minutes it starts blinking so it gets noticed.
 
 Two more effects come from the desktop app. The match alert is a white light climbing the bar of the battery for our next match, until that battery is pulled. The win celebration is three crimson fountains and a white flash across the whole rack.
 
@@ -226,6 +227,7 @@ The first boot of a new EEPROM layout clears what the monitor had stored: batter
 | 2.12 | An empty bay shows its battery's red and white pattern |
 | 2.13 | That pattern is dimmer, so a bay without its battery is easy to tell apart |
 | 2.14 | Serial at 9600 baud, the OpenLog's default. The app and `sdcard/config.txt` changed to match. |
+| 2.15 | A new battery shows a sweeping dot until its charger pushes current. One that never gets any shows red, even when full. |
 
 **Clock and SD check**
 
@@ -706,6 +708,7 @@ All values are in `config.h`.
 | `I2C_HZ` | Readings drop out on long pod cables. 50 kHz is the default. Try 25000 on very long runs. |
 | `I_CHARGING` | Bays turn green while the charger is still finishing |
 | `HOLD_DETECT_MS` | A freshly plugged-in battery flashes red before its charger starts. Raise it. |
+| `CHECK_S` | A working charger takes longer than a minute to start on a new battery, so good batteries turn red. Raise it. |
 | `COL_...` | A color reads wrong through the diffuser. `COL_USED` is purple and `COL_NEXT` is light blue. `COL_PAT_RED` and `COL_PAT_WHITE` are a battery's pattern on its empty bay. |
 | `USED_GRACE_S` | One minute is too long or too short before a pulled battery counts as used |
 | `ESCALATE_S` | Red should start blinking sooner or later than five minutes |
@@ -753,6 +756,8 @@ If the chargers run in AGM mode, they charge to a higher voltage. Raise `V_BULK_
 | Countdown or alert is off by minutes | No Blue Alliance or Nexus key, so match times are estimates. Add a key, or adjust minutes per match. |
 | Steady white top light on a bar | That battery is a cart backup. It is charging in the rack and will not be picked as next. |
 | Dim red and white pattern on an empty bay | That bay's battery is out. Its sticker shows the same pattern. |
+| Dim white dot sweeping up and down | A battery just went in. The monitor is waiting for its charger to push current. |
+| A full battery turns red after a minute of the sweeping dot | Its charger bank never pushed any current. Check the bank's lights. If the charger says no battery is connected, the bank or its lead is bad. Try the battery in another bay to confirm. |
 | TV Mode says "Queuing, Soon", "Paused" or a break name | Nexus has nothing firm: a break, a playoff bracket gap, or the queue running late. It updates within 15 seconds of the next queue call. |
 | No Nexus announcements in TV Mode | Announcements and parts requests come from Nexus. Add its key. |
 | App says "No connection" | No internet. It is working from saved data; nothing to do. |

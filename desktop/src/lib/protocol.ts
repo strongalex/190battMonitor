@@ -5,7 +5,7 @@
 export const NUM_BAYS = 15;
 export const BAUD = 9600;
 
-export type BayState = 'EMPTY' | 'CHARGING' | 'TAPER' | 'FULL' | 'IDLE' | 'FAULT';
+export type BayState = 'EMPTY' | 'CHARGING' | 'TAPER' | 'FULL' | 'IDLE' | 'FAULT' | 'CHECK';
 export type QueueMark = '-' | 'Q' | 'N' | 'U';
 
 export interface Reading {
@@ -74,7 +74,7 @@ export type Message =
   | { kind: 'i2c'; part: 'mux' | 'main' | 'ch' | 'end' | 'cleared'; ch?: number; addrs?: number[]; fails?: Record<number, number>; ok?: boolean }
   | { kind: 'note'; text: string };
 
-const STATES: BayState[] = ['EMPTY', 'CHARGING', 'TAPER', 'FULL', 'IDLE', 'FAULT'];
+const STATES: BayState[] = ['EMPTY', 'CHARGING', 'TAPER', 'FULL', 'IDLE', 'FAULT', 'CHECK'];
 
 function int(s: string): number {
   return /^-?\d+$/.test(s) ? parseInt(s, 10) : NaN;

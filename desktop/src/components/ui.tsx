@@ -35,13 +35,15 @@ export function Icon({ name, size = 16 }: { name: string; size?: number }) {
 /** One lightbar. `pixels` draws a fixed pattern instead of a bay's state, for the light key. */
 export function LedBar({ input, pixels, dim, small, big }: { input?: BarInput; pixels?: Pixel[]; dim?: boolean; small?: boolean; big?: boolean }) {
   const px = pixels ?? (input ? barPixels(input) : barPixels({ state: null, pct: 0, q: '-', orderOn: false, mark: 0, identify: false }));
+  const scan = px.filter((p) => p.anim === 'scan').length;
   return (
-    <div className={`ledbar${small ? ' small' : ''}${big ? ' big' : ''}${input?.alert ? ' alert' : ''}${dim ? ' dim' : ''}`} aria-hidden="true">
+    <div className={`ledbar${small ? ' small' : ''}${big ? ' big' : ''}${input?.alert ? ' alert' : ''}${dim ? ' dim' : ''}${scan ? ' scanning' : ''}`}
+      style={scan ? ({ '--scan-top': scan - 1 } as CSSProperties) : undefined} aria-hidden="true">
       {px.map((p, k) => (
         <span
           key={k}
           className={`led${p.color ? ' lit' : ''}${p.anim ? ' ' + p.anim : ''}`}
-          style={p.color ? ({ '--c': p.color, ...(p.delay ? { animationDelay: `${p.delay}s` } : {}) } as CSSProperties) : undefined}
+          style={p.color ? ({ '--c': p.color, ...(p.anim === 'scan' ? { '--k': k } : {}), ...(p.delay ? { animationDelay: `${p.delay}s` } : {}) } as CSSProperties) : undefined}
         />
       ))}
     </div>
